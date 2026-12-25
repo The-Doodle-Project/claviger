@@ -1,10 +1,14 @@
-# Fleet presence (#134, #192): on every push to master, tell the Claviger site which features the push touched
-# (presence/features.json `sources`), so the marketing and docs pages rebuild.
+# Fleet presence (#134, #192): a push to master asks the Claviger site to refresh its DRAFT changelog note, nothing else.
+# It never starts a site or docs deploy: a merge must not change a public page by itself. The site's own pushes and its
+# nightly runs do that.
 #
 # This file runs on Forgejo, which is canonical for this repo. GitHub is a read-only push mirror that ignores
 # .forgejo/, and Forgejo runs only .forgejo/workflows/ when that folder exists, so Forgejo runs this, release-signals.yml
 # and the rest of the CI here, and the mirror runs only .github/workflows/release.yaml. The site repo is on Forgejo, which
 # GitHub-hosted runners cannot reach, and a Forgejo token must never be stored on GitHub: SOCIALS_TOKEN is a secret on Forgejo only.
+#
+# One plain job on purpose. A second file with `on: workflow_call` and secrets, called from here, worked but left a failed
+# run of its own on every push, because Forgejo 15 also tries to start that file directly.
 name: presence
 
 on:
@@ -20,15 +24,32 @@ concurrency:
 
 jobs:
   presence:
+    name: Ask for a changelog draft
     if: >-
       ${{ !(github.event_name == 'pull_request'
             && (github.event.pull_request.head.repo.full_name != github.repository
                 || github.event.pull_request.flow != 0)) }}
-    # A local copy of fleet-presence-dispatch@34fcda7: Forgejo 15 cannot expand the cross-repo `uses:` (it looks the owner up as a user).
-    uses: ./.forgejo/workflows/presence-dispatch.yml
-    with:
-      property: claviger
-      targets: '["doodlemania2/claviger-site"]'
-      runner: tdp-linux
-    secrets:
-      site_dispatch_token: ${{ secrets.SOCIALS_TOKEN }}
+    runs-on: tdp-linux
+    timeout-minutes: 5
+    steps:
+      # Never turns a push red: the site's nightly run is the fallback.
+      - name: Start the site's changelog-draft workflow
+        env:
+          API: ${{ github.server_url }}/api/v1
+          TOKEN: ${{ secrets.SOCIALS_TOKEN }}
+          TARGET: doodlemania2/claviger-site
+        run: |
+          set -u
+          if [ -z "${TOKEN}" ]; then
+            echo "::warning::SOCIALS_TOKEN is not set; ${TARGET} was not told. Its nightly run picks this up."
+            exit 0
+          fi
+          out="${RUNNER_TEMP:-/tmp}/dispatch.out"
+          # The token goes in through stdin, never in argv (visible in the process list).
+          code=$(printf 'header = "Authorization: token %s"\n' "${TOKEN}" | curl -K - -sS -o "${out}" -w '%{http_code}' --max-time 30 \
+            -X POST -H "Content-Type: application/json" -d '{"ref":"main"}' \
+            "${API}/repos/${TARGET}/actions/workflows/changelog-draft.yml/dispatches") || code=000
+          case "${code}" in
+            2*) echo "${TARGET} changelog-draft.yml started." ;;
+            *) echo "::warning::${TARGET} changelog-draft.yml answered ${code}; its nightly run picks this change up."; cat "${out}" || true ;;
+          esac

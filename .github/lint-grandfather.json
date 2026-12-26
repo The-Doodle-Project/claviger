@@ -1063,12 +1063,6 @@
       "value": 13
     },
     {
-      "file": "core/erasure_run.go",
-      "func": "erasureRun.stepSubject",
-      "kind": "cyclo",
-      "value": 20
-    },
-    {
       "file": "core/field_encrypted_text.go",
       "func": "EncryptedTextField.ValidateValue",
       "kind": "cyclo",
@@ -2015,12 +2009,6 @@
       "func": "Store.GetDeviceAuthorizatonState",
       "kind": "cyclo",
       "value": 16
-    },
-    {
-      "file": "oidc/device.go",
-      "func": "Store.GetDeviceAuthorizatonState",
-      "kind": "funlen",
-      "value": 81
     },
     {
       "file": "oidc/device.go",

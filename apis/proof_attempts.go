@@ -9,8 +9,8 @@ import (
 )
 
 // Wrong-guess budgets of the proofs that guard a credential change: the TOTP
-// or backup code of a passkey reset, and the password and TOTP code of a
-// passkey enrolment. They are keyed by the ACCOUNT (the record id), not by the
+// or backup code of a passkey reset and of the second step of a sign-in, and
+// the password and TOTP code of a passkey enrolment. They are keyed by the ACCOUNT (the record id), not by the
 // client address (checkRateLimit's key), because an attacker with many
 // addresses would otherwise get a budget per address against a 6-digit code.
 // A second budget per client address, across accounts, stops one address
@@ -94,4 +94,25 @@ func (a *proofAttempt) right() {
 	if a.ip != "" {
 		a.pl.perIP.Refund(a.ip)
 	}
+}
+
+// checkSignInCode checks the second factor of a sign-in. Wrong codes also count
+// per account, from whatever address they come.
+func checkSignInCode(e *core.RequestEvent, record *core.Record, t *core.TOTP, code string) error {
+	attempt, err := reserveProofAttempt(e, "signin", record)
+	if err != nil {
+		return err
+	}
+
+	ok, err := verifySecondFactor(auditContextAs(e, record), e.App, t, code, true)
+	if err != nil {
+		return e.InternalServerError("Failed to verify the code.", err)
+	}
+	if !ok {
+		return e.BadRequestError("Invalid code.", errors.New("invalid TOTP or backup code"))
+	}
+
+	attempt.right()
+
+	return nil
 }

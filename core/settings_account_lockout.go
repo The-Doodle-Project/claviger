@@ -11,10 +11,32 @@ const (
 	AccountLockoutMaxFailuresLimit = 100
 	// AccountLockoutMaxWindowSeconds caps WindowSeconds (one day).
 	AccountLockoutMaxWindowSeconds = 86400
+	// accountLockoutNewInstallMaxFailures is what a new install starts with.
+	accountLockoutNewInstallMaxFailures = 10
 )
 
+// applyNewInstallDefaults sets the defaults that only a new install gets, right
+// before its settings are stored for the first time.
+//
+// They are not in newDefaultSettings on purpose: stored settings are decoded
+// over those defaults, so a key that an existing install never stored would
+// change for it on an update.
+func (s *Settings) applyNewInstallDefaults() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	// a value set by the embedding program wins
+	if s.AccountLockout == (AccountLockoutConfig{}) {
+		s.AccountLockout = AccountLockoutConfig{
+			MaxFailures:   accountLockoutNewInstallMaxFailures,
+			WindowSeconds: AccountLockoutDefaultWindowSeconds,
+		}
+	}
+}
+
 // AccountLockoutConfig defines the optional per-account lockout of password
-// sign-in (#139). With MaxFailures 0 (the default) nothing changes.
+// sign-in (#139). MaxFailures 0 turns it off; a new install starts with 10
+// (applyNewInstallDefaults), an existing one keeps what it has.
 //
 // The count is keyed by the collection and the submitted identity, whether or
 // not such an account exists, so the response never reveals which identities

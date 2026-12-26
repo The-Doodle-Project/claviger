@@ -186,7 +186,7 @@ func newDefaultSettings() *Settings {
 			RateLimits: RateLimitsConfig{
 				Enabled: false, // @todo once tested enough enable by default for new installations
 				Rules: []RateLimitRule{
-					{Label: "*:auth", MaxRequests: 2, Duration: 3},
+					{Label: "*:auth", MaxRequests: 60, Duration: 60}, // fork: upstream has 2 per 3s, too few for people behind one address
 					{Label: "*:create", MaxRequests: 20, Duration: 5},
 					{Label: "/api/batch", MaxRequests: 3, Duration: 1},
 					{Label: "/api/", MaxRequests: 300, Duration: 10},

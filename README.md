@@ -203,9 +203,15 @@ cancel the check. Rate limit counters are kept in `auxiliary.db`, so a restart d
 (`max-age=15552000`, no `includeSubDomains`, no `preload`) is sent only on requests that arrived over
 HTTPS; set `CLAVIGER_HSTS=off` to omit it when the hostname is shared with plain-HTTP services.
 
+**Sign-in rate limit.** When rate limits are on, the shipped `*:auth` rule allows 60 sign-in requests
+per 60 seconds, counted per address, collection and endpoint, so a family or an office behind one
+address can sign in together. Keep the account lockout below on with it: it is the strict limit per
+account. An existing install keeps its stored rule (older versions shipped 2 per 3 seconds).
+
 **Account lockout** protects short secrets such as numeric PINs, which a per-IP limit does not:
 set `accountLockout.maxFailures` (0 = off, up to 100) and `accountLockout.windowSeconds` (default
-900, up to 86400) through the settings API. After that many failed `auth-with-password` calls for
+900, up to 86400) through the settings API. A new install starts with 10 failures in 900 seconds; an
+existing one keeps its own value, which is off when it was never set. After that many failed `auth-with-password` calls for
 one identity inside the window, the identity gets `429` with `Retry-After` until the window ends,
 even for the right password; a success clears the count, except when several replicas share the counters, where a success does not reset them and the count simply expires with the window. The count is kept per collection and
 submitted identity whether or not the account exists, so the answer reveals nothing about who is

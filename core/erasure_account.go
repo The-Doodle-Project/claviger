@@ -68,30 +68,7 @@ func uniqueAccountFields(col *Collection) (own, keep map[string]bool) {
 			continue
 		}
 
-		var texts, others []string
-
-		apart := false // the erasure gives the index a unique value anyway
-
-		for _, f := range col.Fields {
-			name := f.GetName()
-
-			switch {
-			case !indexNames(idx, name):
-				continue
-			case slices.Contains([]string{FieldNameId, FieldNameEmail, FieldNameTokenKey, "username"}, name):
-				apart = true
-			case countsNoEmpty(idx.Where, name):
-				apart = true
-			}
-
-			switch f.(type) {
-			case *TextField, *EmailField, *URLField, *EditorField:
-				texts = append(texts, name)
-			default:
-				others = append(others, name)
-			}
-		}
-
+		texts, others, apart := accountFieldsOfIndex(col, idx)
 		if apart {
 			continue
 		}
@@ -110,6 +87,30 @@ func uniqueAccountFields(col *Collection) (own, keep map[string]bool) {
 	return own, keep
 }
 
+// accountFieldsOfIndex lists the fields a unique index names. apart: the erasure
+// gives the index a unique value anyway, or it does not count the empty ones.
+func accountFieldsOfIndex(col *Collection, idx dbutils.Index) (texts, others []string, apart bool) {
+	for _, f := range col.Fields {
+		name := f.GetName()
+		if !indexNames(idx, name) {
+			continue
+		}
+
+		if slices.Contains([]string{FieldNameId, FieldNameEmail, FieldNameTokenKey, "username"}, name) || countsNoEmpty(idx.Where, name) {
+			apart = true
+		}
+
+		switch f.(type) {
+		case *TextField, *EmailField, *URLField, *EditorField:
+			texts = append(texts, name)
+		default:
+			others = append(others, name)
+		}
+	}
+
+	return texts, others, apart
+}
+
 func indexNames(idx dbutils.Index, field string) bool {
 	return slices.ContainsFunc(idx.Columns, func(c dbutils.IndexColumn) bool { return mentions(c.Name, field) })
 }
@@ -119,7 +120,7 @@ func mentions(sql, field string) bool {
 }
 
 // countsNoEmpty reports whether the WHERE of an index leaves out the rows in
-// which the field is empty ("phone != ”"). When in doubt it says no: a value of
+// which the field is empty. When in doubt it says no: a value of
 // its own fits every index.
 func countsNoEmpty(where, field string) bool {
 	if mentions(strings.ToLower(where), "or") {
@@ -166,36 +167,38 @@ func BlankErasedAccounts(app App) error {
 		}
 
 		for _, r := range rows {
-			if !IsErasedAccount(r) {
-				continue
-			}
-
-			if erased, err := hasErasedBan(app, r); err != nil || !erased {
-				failed = append(failed, err)
-
-				continue
-			}
-
-			before := fmt.Sprint(accountFieldValues(r))
-			blankAccountFields(r)
-
-			if fmt.Sprint(accountFieldValues(r)) == before {
-				continue
-			}
-
-			if held, err := IsRecordLegallyHeld(app, r); err != nil || held {
-				failed = append(failed, err)
-
-				continue
-			}
-
-			if err := app.WithContext(ctx).SaveNoValidate(r); err != nil {
-				failed = append(failed, rowError(col, r, err))
-			}
+			failed = append(failed, blankErasedAccount(app.WithContext(ctx), r))
 		}
 	}
 
 	return rowErrors(slices.DeleteFunc(failed, func(err error) bool { return err == nil }))
+}
+
+func blankErasedAccount(app App, r *Record) error {
+	if !IsErasedAccount(r) {
+		return nil
+	}
+
+	if erased, err := hasErasedBan(app, r); err != nil || !erased {
+		return err
+	}
+
+	before := fmt.Sprint(accountFieldValues(r))
+	blankAccountFields(r)
+
+	if fmt.Sprint(accountFieldValues(r)) == before {
+		return nil
+	}
+
+	if held, err := IsRecordLegallyHeld(app, r); err != nil || held {
+		return err
+	}
+
+	if err := app.SaveNoValidate(r); err != nil {
+		return rowError(r.Collection(), r, err)
+	}
+
+	return nil
 }
 
 func accountFieldValues(r *Record) []string {

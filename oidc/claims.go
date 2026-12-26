@@ -40,7 +40,7 @@ var SupportedClaims = []string{
 func (s *Store) accountOf(collectionRef, subject string) (*core.Record, error) {
 	rec, err := s.app.FindRecordById(collectionRef, subject)
 	if err != nil {
-		return nil, errors.New("account not found")
+		return nil, notFound(err, errors.New("account not found"))
 	}
 
 	return rec, nil

@@ -768,7 +768,7 @@ func TestSCIMDeactivationSuspendsOrBans(t *testing.T) {
 		t.Fatal("the account must be banned")
 	}
 
-	if ban := core.FindActiveBan(env.app, user.Collection().Id, id); ban == nil || ban.GetString("createdBy") != "scim:"+orgP1 {
+	if ban := activeBan(t, env.app, user.Collection().Id, id); ban == nil || ban.GetString("createdBy") != "scim:"+orgP1 {
 		t.Fatalf("unexpected ban %v", ban)
 	}
 
@@ -803,7 +803,7 @@ func TestSCIMDeactivationSuspendsOrBans(t *testing.T) {
 	env.expect(200, "PATCH", "/scim/v2/Users/"+other.Id, patchBody(`[{"op":"replace","path":"active","value":false}]`), env.tokP1)
 	env.expect(200, "PATCH", "/scim/v2/Users/"+other.Id, patchBody(`[{"op":"replace","path":"active","value":true}]`), env.tokP1)
 
-	if ban := core.FindActiveBan(env.app, other.Collection().Id, other.Id); ban == nil || ban.GetString("createdBy") != "superusers:admin" {
+	if ban := activeBan(t, env.app, other.Collection().Id, other.Id); ban == nil || ban.GetString("createdBy") != "superusers:admin" {
 		t.Fatalf("a foreign ban must stay: %v", ban)
 	}
 }

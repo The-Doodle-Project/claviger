@@ -429,10 +429,27 @@ func (app *BaseApp) registerLegalHoldHooks() {
 			}
 
 			if held {
-				return router.NewApiError(409, "The record is under a legal hold and cannot be deleted.", nil)
+				return router.NewApiError(409, "The record is under a legal hold and cannot be deleted.", ErrLegallyHeld)
 			}
 
 			return me.Next()
 		},
 	})
+}
+
+// ErrLegallyHeld matches the refusal to delete a record, or one that would go
+// with it, because of a legal hold.
+var ErrLegallyHeld = errors.New("the record is under a legal hold")
+
+// endHeldOTP makes a one-time code useless when a legal hold keeps its row: the
+// hold is about the record, and must not keep a code alive or its owner from
+// being banned or signed out. Any other result of the delete is passed on.
+func endHeldOTP(app App, otp *OTP, deleted error) error {
+	if !errors.Is(deleted, ErrLegallyHeld) {
+		return deleted
+	}
+
+	otp.SetRandomPassword()
+
+	return app.SaveNoValidate(otp)
 }

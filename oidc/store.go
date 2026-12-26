@@ -661,15 +661,9 @@ func (s *Store) TokenRequestByRefreshToken(ctx context.Context, token string) (o
 		grace = true
 	}
 
-	if err := s.accountAlive(row.Sid, row.CollectionRef, row.Subject); err != nil {
-		// the Claviger session was revoked, expired or the account is banned or gone
-		s.revokeFamily(ctx, row.FamilyId, "", "", "")
-
-		return nil, op.ErrInvalidRefreshToken
-	}
-
-	if err := s.clientOrgStillOK(row.ClientId, row.CollectionRef, row.Subject); err != nil {
-		// removed or suspended in the client's organization
+	if ended, err := s.grantEnded(row.Sid, row.ClientId, row.CollectionRef, row.Subject); err != nil {
+		return nil, err
+	} else if ended {
 		s.revokeFamily(ctx, row.FamilyId, "", "", "")
 
 		return nil, op.ErrInvalidRefreshToken
@@ -773,25 +767,6 @@ func (s *Store) tokenByID(tokenID string) (*tokenRow, error) {
 	}
 
 	return &row, nil
-}
-
-// accountAlive reports whether the Claviger session behind a grant is still
-// valid and its account exists and is not banned.
-func (s *Store) accountAlive(sid, collectionRef, subject string) error {
-	rec, err := s.app.FindRecordById(collectionRef, subject)
-	if err != nil {
-		return errors.New("account not found")
-	}
-
-	if core.IsBanned(s.app, rec) {
-		return errors.New("account is banned")
-	}
-
-	if sid == "" {
-		return errors.New("no session")
-	}
-
-	return core.ValidateSession(s.app, sid, rec.Collection().Id, rec.Id)
 }
 
 // revokeFamily revokes every refresh and access token of an authorization.

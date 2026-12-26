@@ -146,7 +146,7 @@ func TestErasureLegalHoldsSkipRows(t *testing.T) {
 			t.Error("a held account must not be anonymized")
 		}
 
-		if core.FindActiveBan(app, gwen.Collection().Id, gwen.Id) != nil {
+		if activeBan(t, app, gwen.Collection().Id, gwen.Id) != nil {
 			t.Error("the account must be unlocked when it was not erased")
 		}
 
@@ -320,7 +320,7 @@ func TestErasureGraceLocksThenCancelUnlocksAndErasesNothing(t *testing.T) {
 	}
 
 	// locked: a ban with the reason, sessions revoked at once
-	ban := core.FindActiveBan(app, gwen.Collection().Id, gwen.Id)
+	ban := activeBan(t, app, gwen.Collection().Id, gwen.Id)
 	if ban == nil || ban.GetString("reason") != core.BanReasonPendingErasure {
 		t.Fatalf("ban %v", ban)
 	}
@@ -352,7 +352,7 @@ func TestErasureGraceLocksThenCancelUnlocksAndErasesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if core.FindActiveBan(app, gwen.Collection().Id, gwen.Id) != nil {
+	if activeBan(t, app, gwen.Collection().Id, gwen.Id) != nil {
 		t.Error("the cancel must lift the ban")
 	}
 
@@ -589,7 +589,7 @@ func TestErasureSelfServiceNeedsTheEmailedConfirmation(t *testing.T) {
 	}
 
 	// nothing is locked or erased before the link is used
-	if core.FindActiveBan(app, gwen.Collection().Id, gwen.Id) != nil {
+	if activeBan(t, app, gwen.Collection().Id, gwen.Id) != nil {
 		t.Error("the account must not be locked before the confirmation")
 	}
 
@@ -629,7 +629,7 @@ func TestErasureSelfServiceNeedsTheEmailedConfirmation(t *testing.T) {
 		t.Fatalf("state %s", confirmed.GetString("state"))
 	}
 
-	if ban := core.FindActiveBan(app, gwen.Collection().Id, gwen.Id); ban == nil || ban.GetString("reason") != core.BanReasonPendingErasure {
+	if ban := activeBan(t, app, gwen.Collection().Id, gwen.Id); ban == nil || ban.GetString("reason") != core.BanReasonPendingErasure {
 		t.Errorf("the account is locked for the grace period: %v", ban)
 	}
 
@@ -644,7 +644,7 @@ func TestErasureSelfServiceNeedsTheEmailedConfirmation(t *testing.T) {
 		t.Fatal("a passkey sign-in must cancel the erasure")
 	}
 
-	if core.FindActiveBan(app, gwen.Collection().Id, gwen.Id) != nil {
+	if activeBan(t, app, gwen.Collection().Id, gwen.Id) != nil {
 		t.Error("cancelled: the account is unlocked")
 	}
 

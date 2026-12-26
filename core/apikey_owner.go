@@ -43,7 +43,9 @@ func RevokeAPIKeysByRecord(app App, record *Record) error {
 
 	for _, row := range rows {
 		row.Set("revoked", true)
-		if err := app.Save(row); err != nil {
+		// not validated: a key that would not pass today must still end, and must
+		// not keep its owner from being banned
+		if err := app.SaveNoValidate(row); err != nil {
 			return err
 		}
 	}

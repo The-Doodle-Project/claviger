@@ -61,7 +61,12 @@ func checkSessionClaim(e *core.RequestEvent, token string, record *core.Record) 
 // response as a failed credential check (the client is not told why).
 // A superuser (impersonating) gets the actual reason.
 func checkNotBanned(e *core.RequestEvent, authRecord *core.Record) error {
-	if !core.IsBanned(e.App, authRecord) {
+	banned, err := core.CheckBanned(e.App, authRecord)
+	if err != nil {
+		return e.InternalServerError("Failed to authenticate.", err)
+	}
+
+	if !banned {
 		return nil
 	}
 

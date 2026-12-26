@@ -59,7 +59,7 @@ The test is `TestDataMapCoversSystemCollections` in `core/data_map_test.go`. It 
 
 ## The erasure job reads the map
 
-Erasure (`docs/erasure.md`) works through the entries of the map. `erase` deletes the rows, `anonymize` blanks the `personalFields` (an entry without personal fields cannot be anonymized: the rows are kept and listed), `retain` keeps the rows with the `retainReason`, `export` and `none` leave them. The built-in entries `_householdMembers` (anonymize: the row stays, other records point at it) and `_orgTransfers` (reached through `person` and `member`) follow what the job does. A row under a legal hold is skipped. The household rows are processed last, because other entries reach rows through their login.
+Erasure (`docs/erasure.md`) works through the entries of the map. `erase` deletes the rows, `anonymize` blanks the `personalFields` (an entry without personal fields cannot be anonymized: the rows are kept and listed), `retain` keeps the rows with the `retainReason`, `export` and `none` leave them. The account row itself is always emptied of every field that is not a system field, whatever `personalFields` lists. The built-in entries `_householdMembers` (anonymize: the row stays, other records point at it) and `_orgTransfers` (reached through `person` and `member`) follow what the job does. A row under a legal hold is skipped. The household rows are processed last, because other entries reach rows through their login.
 
 ## The retention engine reads the map
 

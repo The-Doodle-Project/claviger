@@ -39,7 +39,15 @@ func (s *Store) orgBoundOK(c *Client, account *core.Record) error {
 	if err = notFound(err, errNotOrgMember); errors.Is(err, errStorage) {
 		return err
 	}
-	if err != nil || core.ActiveOrgMember(s.app, org, account.Id) == nil {
+	if err != nil || org.GetBool("archived") {
+		return errNotOrgMember
+	}
+
+	m, err := core.FindOrgMember(s.app, org.Id, account.Id)
+	if err = notFound(err, errNotOrgMember); err != nil {
+		return err
+	}
+	if m.GetString("status") != core.OrgStatusActive {
 		return errNotOrgMember
 	}
 
@@ -105,19 +113,4 @@ func (s *Store) appendOrgClaims(ui *oidc.UserInfo, clientID string, account *cor
 	for k, v := range s.orgClaims(clientID, account, scopes) {
 		ui.AppendClaims(k, v)
 	}
-}
-
-// clientOrgStillOK re-checks the org binding of a client for a live grant.
-func (s *Store) clientOrgStillOK(clientID, collectionRef, subject string) error {
-	client, err := s.findClient(clientID)
-	if err != nil || client.OrgID == "" {
-		return nil
-	}
-
-	account, err := s.accountOf(collectionRef, subject)
-	if err != nil {
-		return err
-	}
-
-	return s.orgBoundOK(client, account)
 }

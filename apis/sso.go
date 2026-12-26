@@ -349,37 +349,6 @@ func ssoConnectionsCreate(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, ssoConnectionJSON(e.App, rec))
 }
 
-func ssoConnectionsUpdate(e *core.RequestEvent) error {
-	org, _, err := ssoManager(e)
-	if err != nil {
-		return err
-	}
-
-	rec, err := ssoFindConnection(e, org)
-	if err != nil {
-		return err
-	}
-
-	var body ssoConnectionBody
-	if err := e.BindBody(&body); err != nil {
-		return e.BadRequestError("Failed to read the request data.", err)
-	}
-
-	if body.Type != nil && *body.Type != rec.GetString("type") {
-		return e.BadRequestError("The type of a connection cannot change.", nil)
-	}
-
-	if err := body.apply(e, rec); err != nil {
-		return e.BadRequestError(err.Error(), nil)
-	}
-
-	if err := ssoSave(e, rec); err != nil {
-		return err
-	}
-
-	return e.JSON(http.StatusOK, ssoConnectionJSON(e.App, rec))
-}
-
 func ssoConnectionsDelete(e *core.RequestEvent) error {
 	org, _, err := ssoManager(e)
 	if err != nil {

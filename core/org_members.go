@@ -58,6 +58,11 @@ func (a *OrgActor) CanManage() bool {
 	return a.Superuser || a.System || a.Role == OrgRoleOwner || a.Role == OrgRoleAdmin
 }
 
+// IsOwner reports whether the actor may do what is kept for owners.
+func (a *OrgActor) IsOwner() bool {
+	return a.Superuser || a.System || a.Role == OrgRoleOwner
+}
+
 // rank is the actor's rank for hierarchy checks.
 func (a *OrgActor) rank() int {
 	if a.Superuser || a.System {

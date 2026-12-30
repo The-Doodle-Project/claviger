@@ -112,7 +112,7 @@ This is what the job does for the data map entries that ship with Claviger (spec
 | `_dataRequests` | The person's export requests are erased with their files. Earlier erasure requests keep their record and lose the person (pseudonym) |
 | Permanent registers (#87) | **Retained.** See [Registers](#registers) |
 | App collections registered in the data map | By the entry: `erase` deletes the rows, `anonymize` blanks the entry's personal fields (no personal fields: the rows are kept and listed), `retain` keeps them with the stated reason, `export` leaves them |
-| `_logs` | Not a collection. It goes with `logs.maxDays` |
+| `_logs` | Not a collection. It goes with `logs.maxDays`. A copy exported to a log store stays for that store's retention |
 
 The job reads the **data map**, not a list in code. A collection that holds personal data and is not in the map is **not** reached: keep `GET /api/data-map/unmapped` empty.
 

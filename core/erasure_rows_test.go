@@ -190,3 +190,54 @@ func TestErasureListsARowKeptByTheHoldOfAnother(t *testing.T) {
 		t.Errorf("state %q, error %q, result %+v", req.GetString("state"), req.GetString("error"), res)
 	}
 }
+
+// An anonymized row loses its listed fields. With none listed nothing is
+// guessed: the row is kept and reported.
+func TestErasureAnonymizesOnlyListedFields(t *testing.T) {
+	w := newErWorld(t)
+	app := w.app()
+	u := w.fresh(t, w.users["yan"])
+
+	ids := map[string]string{}
+	for name, fields := range map[string][]string{"app_notes": {"note"}, "app_memos": nil} {
+		col := core.NewBaseCollection(name)
+		col.Fields.Add(&core.TextField{Name: "owner"}, &core.TextField{Name: "note"})
+		mustSave(t, app, col)
+
+		w.seed(t, core.CollectionNameDataMap, map[string]any{
+			"collection": name, "treatment": core.DataMapTreatmentAnonymize,
+			"subjectPaths": []string{"owner"}, "personalFields": fields,
+		})
+		ids[name] = w.seed(t, name, map[string]any{"owner": u.Id, "note": "about the person"}).Id
+	}
+
+	req := w.finish(t, w.request(t, u, zero()).Id)
+	res := erResult(t, req)
+
+	note := func(name string) string {
+		t.Helper()
+
+		r, err := app.FindRecordById(name, ids[name])
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return r.GetString("note")
+	}
+	if note("app_notes") != "" || res.Anonymized["app_notes"] != 1 {
+		t.Errorf("note %q, result %+v", note("app_notes"), res)
+	}
+	if note("app_memos") == "" || res.Anonymized["app_memos"] != 0 {
+		t.Errorf("a field nobody listed was emptied: %+v", res)
+	}
+
+	var reported bool
+	for _, kept := range res.Retained {
+		if kept.Collection == "app_memos" {
+			reported = kept.Code == "no_fields" && kept.Count == 1
+		}
+	}
+	if !reported {
+		t.Errorf("the kept row is not reported: %+v", res.Retained)
+	}
+}

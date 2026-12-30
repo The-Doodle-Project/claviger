@@ -88,9 +88,13 @@ test("SSO admin: request signing makes a key, and the rotation goes step by step
     await admin.goto(`/_/#/orgs?org=${org.id}`);
     const row = admin.locator("tr[data-sso-connection]");
     await row.getByRole("button", { name: "Edit" }).click();
-    await admin.getByLabel("Sign the requests").check({ force: true });
-    await admin.getByLabel("Accept encrypted assertions").check({ force: true });
-    await admin.getByLabel("Refuse assertions that are not encrypted").check({ force: true });
+    // each switch redraws the form, so a click can land on an element that is being replaced
+    for (const label of ["Sign the requests", "Accept encrypted assertions", "Refuse assertions that are not encrypted"]) {
+        await expect(async () => {
+            await admin.getByLabel(label).check({ force: true, timeout: 1000 });
+            await expect(admin.getByLabel(label)).toBeChecked({ timeout: 1000 });
+        }).toPass({ timeout: 15000 });
+    }
     await admin.getByRole("button", { name: "Save", exact: true }).click();
     await expect(admin.locator(".sso-modal")).toHaveCount(0);
 

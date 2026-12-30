@@ -146,3 +146,52 @@ func TestBanOfAPersonUnderALegalHold(t *testing.T) {
 		t.Errorf("the code of another person was touched: %v", err)
 	}
 }
+
+// whatever a ban cannot reach, it is not stored and says so
+func TestBanFailsWhenWhatTheAccountHoldsCannotBeEnded(t *testing.T) {
+	for _, table := range []string{core.CollectionNameSessions, core.CollectionNameAPIKeys} {
+		t.Run(table, func(t *testing.T) {
+			app, _ := tests.NewTestApp()
+			defer app.Cleanup()
+
+			user, err := app.FindAuthRecordByEmail("users", "test@example.com")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := app.NonconcurrentDB().NewQuery("ALTER TABLE {{" + table + "}} RENAME TO {{_away}}").Execute(); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := app.Save(banOf(t, app, user)); err == nil {
+				t.Error("the ban reports success")
+			}
+
+			if core.IsBanned(app, user) {
+				t.Error("a ban is stored that ended nothing")
+			}
+		})
+	}
+}
+
+// a ban of an account that went away meanwhile has nothing left to end
+func TestBanOfAGoneAccountIsStored(t *testing.T) {
+	app, _ := tests.NewTestApp()
+	defer app.Cleanup()
+
+	user, err := app.FindAuthRecordByEmail("users", "test@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ban := banOf(t, app, user)
+	ban.Set("recordRef", "gone00000000000")
+
+	if err := app.SaveNoValidate(ban); err != nil {
+		t.Fatal(err)
+	}
+
+	if banned, err := core.CheckBanned(app, nil); banned || err != nil {
+		t.Errorf("nobody is banned: %v %v", banned, err)
+	}
+}

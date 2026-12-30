@@ -1209,6 +1209,10 @@ func (app *BaseApp) registerErasureHooks() {
 						e.App.Logger().Warn("Failed to replay the erasure log", "error", err)
 					}
 
+					if err := BlankErasedAccounts(e.App); err != nil {
+						e.App.Logger().Error("Failed to empty the accounts erased earlier", "error", err)
+					}
+
 					ProcessErasures(e.App)
 				}()
 			}

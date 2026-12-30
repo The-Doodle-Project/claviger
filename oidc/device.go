@@ -333,12 +333,11 @@ func (s *Store) GetDeviceAuthorizatonState(_ context.Context, clientID, deviceCo
 			return state, nil
 		}
 
-		// the account must still be good: the session alive, not banned, still a
-		// member of the client's organization
-		if err := s.accountAlive(row.Sid, row.CollectionRef, row.Subject); err != nil || s.clientOrgStillOK(row.ClientId, row.CollectionRef, row.Subject) != nil {
-			state.Denied = true
+		// the account must still be good
+		if ended, err := s.grantEnded(row.Sid, row.ClientId, row.CollectionRef, row.Subject); err != nil || ended {
+			state.Denied = ended
 
-			return state, nil
+			return state, err
 		}
 
 		// the first poll that sees the approval takes it: one device_code, one set of tokens

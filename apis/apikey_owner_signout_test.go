@@ -133,9 +133,9 @@ func TestBanRevokesTheKeysOfTheAccountForGood(t *testing.T) {
 	}
 }
 
-// the keys of a banned account are revoked even when the token key rotation fails,
-// so they do not work again once the ban expires or is lifted
-func TestBanRevokesTheKeysEvenWhenTheRotationFails(t *testing.T) {
+// a ban that cannot end everything the account holds is refused as a whole, so
+// nobody takes the account for locked while one of its tokens still works
+func TestBanIsRefusedWhenTheRotationFails(t *testing.T) {
 	t.Parallel()
 	env := newSessionEnv(t)
 
@@ -143,30 +143,44 @@ func TestBanRevokesTheKeysEvenWhenTheRotationFails(t *testing.T) {
 	_, otherKey := env.mint("clients", env.firstId("clients"), "*")
 	su := env.mustLogin("_superusers", "test@example.com", "1234567890")
 
+	broken := true
+
 	env.app.OnRecordUpdate("users").BindFunc(func(e *core.RecordEvent) error {
-		return errors.New("forced rotation failure")
+		if broken {
+			return errors.New("forced rotation failure")
+		}
+
+		return e.Next()
 	})
 
-	status, body := env.do("POST", "/api/bans", `{"collection":"users","record":"`+sessUserId+`"}`, su)
-	if status != http.StatusOK {
-		t.Fatalf("ban: %d %s", status, body)
+	ban := func() int {
+		return env.status("POST", "/api/bans", `{"collection":"users","record":"`+sessUserId+`"}`, su)
+	}
+
+	if s := ban(); s != http.StatusInternalServerError {
+		t.Fatalf("expected 500, got %d", s)
+	}
+
+	if bans, err := env.app.FindAllRecords(core.CollectionNameBans); err != nil || len(bans) != 0 {
+		t.Fatalf("expected no ban: %v %d", err, len(bans))
+	}
+	if env.keyRevoked(key) {
+		t.Error("half of the ban was stored")
+	}
+
+	broken = false
+
+	if s := ban(); s != http.StatusOK {
+		t.Fatalf("the second try: %d", s)
 	}
 	if !env.keyRevoked(key) {
-		t.Fatal("a failed rotation left the key of the banned account alive")
+		t.Error("a ban left the key alive")
 	}
 	if env.keyRevoked(otherKey) {
 		t.Error("the key of another account was revoked")
 	}
-
-	bans, err := env.app.FindAllRecords(core.CollectionNameBans)
-	if err != nil || len(bans) != 1 {
-		t.Fatalf("expected one ban: %v %d", err, len(bans))
-	}
-	if s := env.status("DELETE", "/api/bans/"+bans[0].Id, "", su); s != http.StatusNoContent {
-		t.Fatalf("unban: %d", s)
-	}
 	if s := env.keyStatus(keyToken); s != http.StatusUnauthorized {
-		t.Errorf("the key works again after the unban: %d", s)
+		t.Errorf("the key still works: %d", s)
 	}
 }
 

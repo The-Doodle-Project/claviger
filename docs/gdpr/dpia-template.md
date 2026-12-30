@@ -70,7 +70,7 @@ Where it is stored: [ server location, country, host ]. Backups: [ where, how lo
 | Sacramental registers | Entries and annotations (baptism, confirmation, marriage) | **Yes** | Database. Permanent by design |
 | Recovery codes | Who vouched, how, when. Hash of the code | No | Hash only |
 | Audit log | Actor, IP, action, before and after values of records (encrypted fields redacted) | May contain any of the above | Database |
-| Request logs | User id, IP, request | No | Database, kept `logs.maxDays` (5 days default) |
+| Request logs | User id, IP, request | No | Database, kept `logs.maxDays` (5 days default). With `OTEL_EXPORTER_OTLP_ENDPOINT` set, also in your log store, kept [ its retention ] |
 | Webhook deliveries | Event type and payload | May contain any | Database |
 | Your own collections | [ ... ] | [ ... ] | [ ... ] |
 
@@ -107,6 +107,7 @@ Claviger ships **no retention policy**. Fill in what you will configure.
 | Data | Period | How it is enforced |
 |---|---|---|
 | Request logs | [ `logs.maxDays`; default 5 ] | Setting |
+| Exported logs, if any | [ retention of the log store ] | Set in the log store |
 | Audit log | [ `audit.retentionDays`; default 0 = forever ] | Setting |
 | Pastoral prayer requests | Expire after [ 90 default / `prayerExpiryDays` 7 to 730 ]; archived, then deleted after [ ... ] days | Two retention policies you create |
 | Pastoral care notes | [ ... ] | [ policy / author deletes ] |

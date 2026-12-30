@@ -27,8 +27,8 @@ import (
 // window limiter (#91), so a restart does not hand back the budget. The tradeoff
 // is the usual one: someone who knows an identity can lock it for one window;
 // a successful password change clears it (bindAccountLockoutUnlock), and
-// otherwise it ends with its window. It is off by default
-// (Settings.AccountLockout).
+// otherwise it ends with its window. It is on for a
+// new install and off for one that never set it (Settings.AccountLockout).
 type accountLockout struct {
 	mu      sync.Mutex // guards the fields below, never held across a password check
 	limiter *FixedWindowLimiter

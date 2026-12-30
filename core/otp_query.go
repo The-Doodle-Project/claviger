@@ -70,7 +70,7 @@ func (app *BaseApp) DeleteAllOTPsByRecord(authRecord *Record) error {
 
 	var errs []error
 	for _, m := range models {
-		if err := app.Delete(m); err != nil {
+		if err := endHeldOTP(app, m, app.Delete(m)); err != nil { // fork: see endHeldOTP
 			errs = append(errs, err)
 		}
 	}

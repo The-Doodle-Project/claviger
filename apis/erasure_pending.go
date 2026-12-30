@@ -45,7 +45,11 @@ func pendingErasureSignIn(e *core.RequestEvent, rec *core.Record, method string,
 
 	// under another ban a cancelled deletion would change nothing, and the
 	// answer stays the usual one
-	ban := core.FindActiveBan(e.App, rec.Collection().Id, rec.Id)
+	ban, err := core.FindActiveBan(e.App, rec.Collection().Id, rec.Id)
+	if err != nil {
+		return e.InternalServerError("", err)
+	}
+
 	if ban == nil || ban.GetString("reason") != core.BanReasonPendingErasure {
 		return nil
 	}

@@ -285,7 +285,8 @@ Details: [recovery.md](../recovery.md).
 
 | What | Setting | Default | Notes |
 |---|---|---|---|
-| Request logs (`_logs`) | `logs.maxDays` | 5 days | Hold user id and IP. Not exported. Goes away on this setting |
+| Request logs (`_logs`) | `logs.maxDays` | 5 days | Hold user id, IP and the request address. Not part of a person's data export. The copy in the database goes away on this setting |
+| Exported copy of the logs | The retention of your log store | Set by that store | Only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `logs.maxDays` does not reach it, and neither does erasure |
 | Audit log | `audit.retentionDays` (or `CLAVIGER_AUDIT_RETENTION_DAYS`) | 0 (keep forever) | Append-only. Erasure scrubs a person's entries. Choose a period with your lawyer |
 | Read audit | `audit.readCollections` | none | Add pastoral and other sensitive collections |
 

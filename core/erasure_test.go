@@ -396,7 +396,7 @@ func TestErasureAdultAcrossTheDataMap(t *testing.T) {
 	}
 
 	// the account is locked for good
-	if ban := core.FindActiveBan(app, acct.Collection().Id, nedId); ban == nil || ban.GetString("reason") != core.BanReasonErased {
+	if ban := activeBan(t, app, acct.Collection().Id, nedId); ban == nil || ban.GetString("reason") != core.BanReasonErased {
 		t.Errorf("ban %v", ban)
 	}
 

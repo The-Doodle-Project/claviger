@@ -1,7 +1,9 @@
 package core
 
 import (
+	"database/sql"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -248,7 +250,7 @@ func ValidateSession(app App, sid, collectionId, recordId string) error {
 		One(&row)
 	if err != nil {
 		cache.removeLocal(sid) // not published: a junk sid must not flood the bus
-		return ErrInvalidSession
+		return sessionReadError(err)
 	}
 
 	if row.Revoked ||
@@ -418,4 +420,14 @@ func (app *BaseApp) registerSessionHooks() {
 	})
 
 	app.registerBanHooks()
+}
+
+// sessionReadError tells a session that is not there from one that could not be
+// read: the second is refused too, but nothing is to be ended for good.
+func sessionReadError(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrInvalidSession
+	}
+
+	return fmt.Errorf("reading a session: %w", err)
 }

@@ -15,6 +15,12 @@ const toggle = (page: Page) => page.locator("#a11yToggle");
 const px = (page: Page, sel: string, prop: string) =>
     page.locator(sel).first().evaluate((el, p) => parseFloat(getComputedStyle(el).getPropertyValue(p)), prop);
 
+// /passkeys starts a passkey sign-in in the background when it loads, and the whole suite shares one
+// address, so that call can meet the product's per-address limit. Nothing here is about it.
+test.beforeEach(({ problems }) => {
+    problems.ignore(/status of 429 .*\/auth-with-webauthn\/login-begin-discoverable/);
+});
+
 for (const p of PAGES) {
     test(`Accessible mode on ${p.name}: toggle, persistence, landmarks`, async ({ guarded: page, problems }) => {
         problems.ignore(/status of 404/); // the error page is a 404 on purpose

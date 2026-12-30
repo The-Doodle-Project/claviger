@@ -2,10 +2,13 @@ package core
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
+	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/tools/security"
@@ -245,6 +248,7 @@ func runErasure(app App, req *Record) bool {
 		app.Logger().Warn("Erasure step failed", "request", req.Id, "attempt", rc.prog.Attempts, "error", err.Error())
 
 		if rc.prog.Attempts >= erasureMaxAttempts {
+			app.Logger().Error("An erasure gave up: ask for it again once the cause is fixed", "request", req.Id, "error", err.Error(), slog.Bool(OTelAlwaysAttr, true))
 			rc.fail(err)
 
 			return false
@@ -279,6 +283,10 @@ func (rc *erasureRun) run() error {
 	app := rc.app
 
 	subj, err := erasureSubjectOf(app, rc.req)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("loading the account: %w", err)
+	}
+
 	if err != nil {
 		rc.fail(errErasureSubjectGone)
 
@@ -345,7 +353,15 @@ func (rc *erasureRun) run() error {
 	}
 
 	for _, row := range orderErasureRows(rows) {
+		// what a failed step lists as kept is listed again by its next run
+		retained, unchanged := cloneRetained(rc.result().Retained), slices.Clone(rc.result().Unchanged)
+
+		// Stop at the first collection that fails. The next ones may hold what the
+		// failed one is found by (the household rows come last for that reason), so
+		// going on would make its next run find nothing and call it done.
 		if err := step("map:"+row.Collection, func() error { return rc.stepEntry(row) }); err != nil {
+			rc.result().Retained, rc.result().Unchanged = retained, unchanged
+
 			return err
 		}
 	}
@@ -448,7 +464,12 @@ func (rc *erasureRun) stepLock() error {
 	}
 
 	// a request with no grace period (or a replay) has no ban yet
-	if FindActiveBan(rc.app, rc.subj.Collection().Id, rc.subj.Id) == nil {
+	ban, err := FindActiveBan(rc.app, rc.subj.Collection().Id, rc.subj.Id)
+	if err != nil {
+		return err
+	}
+
+	if ban == nil {
 		if _, err := applyErasureBan(rc.app, rc.ctx, rc.req, rc.subj); err != nil {
 			return err
 		}
@@ -457,7 +478,7 @@ func (rc *erasureRun) stepLock() error {
 		rc.req.Set("meta", rc.meta)
 	}
 
-	_, err := RevokeSessions(rc.app, rc.subj.Collection().Id, rc.subj.Id, SessionRevokedBanned, "")
+	_, err = RevokeSessions(rc.app, rc.subj.Collection().Id, rc.subj.Id, SessionRevokedBanned, "")
 
 	return err
 }
@@ -688,70 +709,13 @@ func isRegisterAnnotationCollection(app App, name string) bool {
 	return false
 }
 
-func (rc *erasureRun) eraseRows(col *Collection, rows []*Record) error {
-	res := rc.result()
-
-	for _, r := range rows {
-		// the stored row: it may be gone already (a cascade, or a first run)
-		fresh, err := rc.app.FindRecordById(col, r.Id)
-		if err != nil {
-			continue
-		}
-
-		rc.touch(col.Name, r.Id)
-
-		if err := rc.app.WithContext(rc.ctx).Delete(fresh); err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("%s %s: %s", col.Name, r.Id, errText(err)))
-
-			continue
-		}
-
-		res.Erased[col.Name]++
-	}
-
-	return nil
-}
-
-func errText(err error) string {
-	return truncateString(err.Error(), 300)
-}
-
-func (rc *erasureRun) anonymizeRows(col *Collection, rows []*Record) error {
-	res := rc.result()
-
-	fields := RetentionAnonymizeFields(rc.app, col)
-	if len(fields) == 0 {
-		res.retain(ErasureRetained{Collection: col.Name, Count: len(rows), Code: "no_fields",
-			Reason: "The data map lists no personal fields for this collection, so nothing could be anonymized. It is kept until an administrator defines them.",
-			Ids:    erasureIds(rows)})
-
-		return nil
-	}
-
-	for _, r := range rows {
-		if retentionAnonymized(r, fields) {
-			continue
-		}
-
-		rc.touch(col.Name, r.Id)
-
-		if err := retentionApply(rc.ctx, rc.app, r, RetentionActionAnonymize, fields); err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("%s %s: %s", col.Name, r.Id, errText(err)))
-
-			continue
-		}
-
-		res.Anonymized[col.Name]++
-	}
-
-	return nil
-}
-
 // stepDataRequests deletes the person's export requests (with their files) and
 // pseudonymizes their earlier erasure requests. The running request is not
 // touched until it finishes.
 func (rc *erasureRun) stepDataRequests(col *Collection, rows []*Record) error {
 	res := rc.result()
+
+	var failed []error
 	p := ErasurePseudonym(rc.app, rc.subj.Id)
 
 	for _, r := range rows {
@@ -763,7 +727,7 @@ func (rc *erasureRun) stepDataRequests(col *Collection, rows []*Record) error {
 			rc.touch(col.Name, r.Id)
 
 			if err := rc.app.WithContext(rc.ctx).Delete(r); err != nil {
-				res.Errors = append(res.Errors, fmt.Sprintf("%s %s: %s", col.Name, r.Id, errText(err)))
+				failed = append(failed, rowError(col, r, err))
 
 				continue
 			}
@@ -786,7 +750,7 @@ func (rc *erasureRun) stepDataRequests(col *Collection, rows []*Record) error {
 		}
 
 		if err := rc.app.UnsafeWithoutHooks().SaveNoValidate(r); err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("%s %s: %s", col.Name, r.Id, errText(err)))
+			failed = append(failed, rowError(col, r, err))
 
 			continue
 		}
@@ -794,11 +758,13 @@ func (rc *erasureRun) stepDataRequests(col *Collection, rows []*Record) error {
 		res.Pseudonymized[col.Name]++
 	}
 
-	return nil
+	return rowErrors(failed)
 }
 
 func (rc *erasureRun) stepMembers(col *Collection, entry dataMapRow) error {
 	res := rc.result()
+
+	var failed []error
 
 	var rows []*Record
 
@@ -850,7 +816,7 @@ func (rc *erasureRun) stepMembers(col *Collection, entry dataMapRow) error {
 		// the guards (a minor needs an adult guardian, ...) were checked by the
 		// preflight; a validated save would run them on a half-empty row
 		if err := rc.app.WithContext(rc.ctx).SaveNoValidate(m); err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("%s %s: %s", col.Name, m.Id, errText(err)))
+			failed = append(failed, rowError(col, m, err))
 
 			continue
 		}
@@ -860,7 +826,7 @@ func (rc *erasureRun) stepMembers(col *Collection, entry dataMapRow) error {
 
 	_ = entry
 
-	return nil
+	return rowErrors(failed)
 }
 
 // memberSubjectIds is the household row of a minor who is the subject.
@@ -973,6 +939,8 @@ func (rc *erasureRun) stepConsentEvidence() error {
 func (rc *erasureRun) stepBreakGlass(col *Collection, rows []*Record) error {
 	res := rc.result()
 
+	var failed []error
+
 	for _, r := range rows {
 		changed := false
 
@@ -991,7 +959,7 @@ func (rc *erasureRun) stepBreakGlass(col *Collection, rows []*Record) error {
 		rc.touch(col.Name, r.Id)
 
 		if err := rc.app.WithContext(rc.ctx).SaveNoValidate(r); err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("%s %s: %s", col.Name, r.Id, errText(err)))
+			failed = append(failed, rowError(col, r, err))
 
 			continue
 		}
@@ -999,11 +967,13 @@ func (rc *erasureRun) stepBreakGlass(col *Collection, rows []*Record) error {
 		res.Pseudonymized[col.Name]++
 	}
 
-	return nil
+	return rowErrors(failed)
 }
 
 func (rc *erasureRun) stepLegalHolds(col *Collection, rows []*Record) error {
 	res := rc.result()
+
+	var failed []error
 
 	for _, h := range rows {
 		// an active hold stops the erasure of what it covers; the hold itself stays
@@ -1019,7 +989,7 @@ func (rc *erasureRun) stepLegalHolds(col *Collection, rows []*Record) error {
 			rc.touch(col.Name, h.Id)
 
 			if err := rc.app.WithContext(legalHoldWriteContext(rc.ctx)).SaveNoValidate(h); err != nil {
-				res.Errors = append(res.Errors, fmt.Sprintf("%s %s: %s", col.Name, h.Id, errText(err)))
+				failed = append(failed, rowError(col, h, err))
 
 				continue
 			}
@@ -1028,11 +998,13 @@ func (rc *erasureRun) stepLegalHolds(col *Collection, rows []*Record) error {
 		}
 	}
 
-	return nil
+	return rowErrors(failed)
 }
 
 func (rc *erasureRun) stepRegister(col *Collection, cfg *PermanentConfig, rows []*Record, entry dataMapRow) error {
 	res := rc.result()
+
+	var failed []error
 	reason := "Data subject erasure request " + rc.req.Id
 
 	for _, r := range rows {
@@ -1063,11 +1035,11 @@ func (rc *erasureRun) stepRegister(col *Collection, cfg *PermanentConfig, rows [
 		}
 
 		if _, err := AnnotateErasureRequest(rc.app, rc.ctx, r, reason); err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("%s %s: %s", col.Name, r.Id, errText(err)))
+			failed = append(failed, rowError(col, r, err))
 		}
 	}
 
-	return nil
+	return rowErrors(failed)
 }
 
 func hasErasureAnnotation(app App, cfg *PermanentConfig, entry *Record, reason string) (bool, error) {
@@ -1188,8 +1160,8 @@ func copyCounts(m map[string]int) map[string]int {
 	return out
 }
 
-// stepSubject anonymizes the account: the address, the name and the other
-// personal fields of the data map, the password and the tokens.
+// stepSubject anonymizes the account: the address, every field an app or an
+// operator added, the password and the tokens.
 func (rc *erasureRun) stepSubject() error {
 	res := rc.result()
 	subj := rc.subj
@@ -1220,30 +1192,9 @@ func (rc *erasureRun) stepSubject() error {
 		return nil
 	}
 
-	var personal []string
-
-	for _, row := range rc.rows {
-		if row.Collection == fresh.Collection().Name {
-			personal = row.PersonalFields
-		}
-	}
-
-	for _, name := range personal {
-		f := fresh.Collection().Fields.GetByName(name)
-		if f == nil || name == FieldNameId || name == "email" || f.Type() == FieldTypePassword || f.Type() == FieldTypeAutodate {
-			continue
-		}
-
-		switch f.(type) {
-		case *FileField, *RelationField, *SelectField:
-			fresh.Set(name, []string{})
-		case *BoolField:
-			fresh.Set(name, false)
-		case *NumberField:
-			fresh.Set(name, 0)
-		default:
-			fresh.Set(name, "")
-		}
+	if kept := blankAccountFields(fresh); len(kept) > 0 {
+		res.retain(ErasureRetained{Collection: fresh.Collection().Name, Count: 1, Code: "unique_field", Ids: []string{fresh.Id},
+			Reason: "A unique index allows only one empty value, so these fields of the account were kept: " + strings.Join(kept, ", ") + "."})
 	}
 
 	// the username is a name too
@@ -1275,8 +1226,12 @@ func (rc *erasureRun) stepBan() error {
 		return nil
 	}
 
-	fresh, err := rc.app.FindRecordById(rc.subj.Collection(), rc.subj.Id)
-	if err != nil || !IsErasedAccount(fresh) {
+	erased, err := rc.accountIsErased()
+	if err != nil {
+		return err
+	}
+
+	if !erased {
 		// held, or not erased: the account is not a stub, so unlock it
 		return liftErasureBan(rc.app, rc.subj.Collection().Id, rc.subj.Id)
 	}
@@ -1302,12 +1257,7 @@ func (rc *erasureRun) stepBan() error {
 		}
 	}
 
-	b := rows[0]
-	b.Set("reason", BanReasonErased)
-	b.Set("until", nil)
-	b.Set("createdBy", "erasure")
-
-	return rc.app.WithContext(rc.ctx).SaveNoValidate(b)
+	return rc.keepBanForGood(rows[0])
 }
 
 func (rc *erasureRun) stepAudit() error {

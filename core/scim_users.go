@@ -401,18 +401,16 @@ func scimApplyDeactivation(app App, ctx context.Context, org, user *Record, deac
 		return nil
 	}
 
-	others, err := ActiveOrgMemberships(app, user.Id)
+	if elsewhere, err := scimActiveElsewhere(app, org, user); err != nil || elsewhere {
+		return err
+	}
+
+	active, err := FindActiveBan(app, user.Collection().Id, user.Id)
 	if err != nil {
-		return scimErr(500, "", "Failed to check the memberships.")
+		return scimErr(500, "", "Failed to check the bans of the account.")
 	}
 
-	for _, m := range others {
-		if m.GetString("org") != org.Id {
-			return nil
-		}
-	}
-
-	if FindActiveBan(app, user.Collection().Id, user.Id) != nil {
+	if active != nil {
 		return nil
 	}
 
@@ -438,6 +436,22 @@ func scimApplyDeactivation(app App, ctx context.Context, org, user *Record, deac
 	}
 
 	return nil
+}
+
+// scimActiveElsewhere reports whether the user is active in another org.
+func scimActiveElsewhere(app App, org, user *Record) (bool, error) {
+	members, err := ActiveOrgMemberships(app, user.Id)
+	if err != nil {
+		return false, scimErr(500, "", "Failed to check the memberships.")
+	}
+
+	for _, m := range members {
+		if m.GetString("org") != org.Id {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }
 
 func scimLiftBan(app App, ctx context.Context, org, user *Record) error {

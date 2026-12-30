@@ -38,6 +38,7 @@ func (app *BaseApp) ReloadSettings() error {
 	if param.Id == "" {
 		// force insert in case the param entry was deleted manually after application start
 		app.Settings().MarkAsNew()
+		app.Settings().applyNewInstallDefaults() // fork-local
 		saveErr := app.Save(app.Settings())
 
 		// several replicas (#106 M7): on the very first start of an empty

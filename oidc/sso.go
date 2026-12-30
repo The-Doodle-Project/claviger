@@ -169,10 +169,8 @@ func (s *Store) ssoEntries(raw string, c *Client, maxAge *uint) []ssoEntry {
 			continue
 		}
 
-		account, err := s.app.FindRecordById(row.CollectionRef, row.Subject)
-		if err != nil || core.IsBanned(s.app, account) || core.ValidateSession(s.app, row.Sid, row.CollectionRef, row.Subject) != nil {
-			s.ssoDrop(value)
-
+		account := s.ssoAccount(row, value)
+		if account == nil {
 			continue
 		}
 

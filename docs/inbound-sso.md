@@ -39,7 +39,7 @@ An unverified claim, a disabled connection and an archived organization are neve
 
 ## Routes
 
-Management needs an owner or admin of the organization (or a superuser); a member gets 403, a stranger 404. API keys can read but never change. Every change is audited with the actor and `meta.orgId`; the client secret is redacted in the log and never returned by any route (`hasSecret` says whether one is set).
+Management needs an owner or admin of the organization (or a superuser); a member gets 403, a stranger 404. Once a connection has a domain claim or people linked to it, only an **owner** (or a superuser) changes `issuer`, `clientId`, `clientSecret` and `config`: they decide whose word is taken for who somebody is. A new `issuer` needs its own `clientSecret`, and removes the links to the previous provider (for SAML: another metadata URL, or another entity id): people are linked again at their next sign-in, by the rules for a new link. API keys can read but never change. Every change is audited with the actor and `meta.orgId`; the client secret is redacted in the log and never returned by any route (`hasSecret` says whether one is set).
 
 | Route | |
 |---|---|

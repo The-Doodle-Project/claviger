@@ -408,12 +408,8 @@ func recordAuthWithTOTP(e *core.RequestEvent) error {
 		return e.TooManyRequestsError("Too many attempts, please try again later.", nil)
 	}
 
-	ok, err := verifySecondFactor(auditContextAs(e, record), e.App, t, form.Code, true)
-	if err != nil {
-		return e.InternalServerError("Failed to verify the code.", err)
-	}
-	if !ok {
-		return e.BadRequestError("Invalid code.", errors.New("invalid TOTP or backup code"))
+	if err := checkSignInCode(e, record, t, form.Code); err != nil {
+		return err
 	}
 
 	return RecordAuthResponse(e, record, core.MFAMethodTOTP, nil)

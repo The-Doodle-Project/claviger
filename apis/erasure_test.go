@@ -327,7 +327,7 @@ func TestErasureSelfServiceFlow(t *testing.T) {
 	}
 
 	acct, _ = env.app.FindRecordById("users", env.user.Id)
-	ban := core.FindActiveBan(env.app, acct.Collection().Id, acct.Id)
+	ban := activeBan(t, env.app, acct.Collection().Id, acct.Id)
 
 	if ban == nil || ban.GetString("reason") != core.BanReasonPendingErasure {
 		t.Fatalf("the account is locked: %v", ban)
@@ -493,4 +493,15 @@ func TestErasureFallsBackToPasswordWithOnlyOrphanedPasskeys(t *testing.T) {
 	if code != http.StatusAccepted {
 		t.Fatalf("an orphaned passkey must not demand a step-up, got %d %s", code, body)
 	}
+}
+
+func activeBan(t testing.TB, app core.App, collectionId, recordId string) *core.Record {
+	t.Helper()
+
+	ban, err := core.FindActiveBan(app, collectionId, recordId)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return ban
 }

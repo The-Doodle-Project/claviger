@@ -226,6 +226,11 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 		return invalid(err.Error())
 	}
 
+	// a code is not a way around "single sign-on required"
+	if err := refuseWhenSSORequired(e, collection, record); err != nil {
+		return err
+	}
+
 	if err := signInFault(e, markSMSOTPPhoneVerified(e, cfg, record)); err != nil {
 		return firstApiError(err, invalid("the number could not be marked verified"))
 	}

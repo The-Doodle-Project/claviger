@@ -7,9 +7,11 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/sso"
+	"github.com/doodlemania2/claviger/tools/sms"
 )
 
 func (e *ssoEnv) discover(email string) map[string]any {
@@ -664,6 +666,67 @@ func TestSSORequiredBlocksPasswordSignInForThatDomainOnly(t *testing.T) {
 	back := env.signIn(env.browser(), connID, idClaims("sub-pat", "pat@"+ssoDomain, true, nil))
 	if back.Query().Get("sso_code") == "" {
 		t.Fatalf("SSO sign-in works for a required domain: %s", back)
+	}
+}
+
+// "single sign-on required" covers a text-message code too.
+func TestSSORequiredBlocksTextMessageSignIn(t *testing.T) {
+	env := newSSOEnv(t)
+	env.setupConnection(ssoSetup{Enabled: true, JIT: true, Verified: true, SSORequired: true})
+
+	users, err := env.app.FindCollectionByNameOrId("users")
+	orgMust(t, err)
+	users.Fields.Add(&core.TextField{Name: "phone", Max: 20})
+	users.Fields.Add(&core.BoolField{Name: "phoneVerified"})
+	users.AddIndex("idx_users_phone_sso", true, "phone", "phone != ''")
+	users.SMSOTP = core.SMSOTPConfig{Enabled: true, PhoneField: "phone", VerifiedField: "phoneVerified", AllowedRegions: []string{"US"}}
+	orgMust(t, env.app.Save(users))
+
+	fake := &fakeSMS{}
+	env.app.Store().Set(core.SMSSenderStoreKey, sms.Sender(fake))
+
+	signIn := func(email, phone string) (int, map[string]any) {
+		user := env.seedUser(email, true)
+		user.Set("phone", phone)
+		user.Set("phoneVerified", true)
+		orgMust(t, env.app.Save(user))
+
+		post := func(path, body string) (int, map[string]any) {
+			rec := env.browser().do(http.MethodPost, "/api/collections/users/"+path, body, nil)
+			var out map[string]any
+			_ = json.Unmarshal(rec.Body.Bytes(), &out)
+			return rec.Code, out
+		}
+
+		sent := len(fake.messages())
+		status, out := post("request-sms-otp", `{"phone":"`+phone+`"}`)
+		if status != http.StatusOK {
+			t.Fatalf("request code: %d %v", status, out)
+		}
+		for i := 0; i < 300 && len(fake.messages()) == sent; i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if len(fake.messages()) == sent {
+			t.Fatal("no text message")
+		}
+		code := strings.Fields(fake.messages()[sent].Body)[0]
+
+		return post("auth-with-sms-otp", `{"otpId":"`+out["otpId"].(string)+`","code":"`+code+`"}`)
+	}
+
+	status, body := signIn("pat@"+ssoDomain, "+12125550123")
+	if status != http.StatusForbidden || body["data"].(map[string]any)["sso"].(map[string]any)["code"] != "sso_required" {
+		t.Fatalf("the text message sign-in of the claimed domain must be refused: %d %v", status, body)
+	}
+	if body["token"] != nil {
+		t.Fatalf("no token may be issued: %v", body)
+	}
+	if len(auditEntries(t, env.app, "action='sso_password_blocked'")) != 1 {
+		t.Fatalf("the refusal is audited")
+	}
+
+	if status, body := signIn("sam@elsewhere.test", "+12125550124"); status != http.StatusOK {
+		t.Fatalf("another domain signs in by text message as before: %d %v", status, body)
 	}
 }
 

@@ -250,6 +250,7 @@ func runErasure(app App, req *Record) bool {
 		if rc.prog.Attempts >= erasureMaxAttempts {
 			app.Logger().Error("An erasure gave up: ask for it again once the cause is fixed", "request", req.Id, "error", err.Error(), slog.Bool(OTelAlwaysAttr, true))
 			rc.fail(err)
+			tellSuperusersOfErasure(app, req)
 
 			return false
 		}

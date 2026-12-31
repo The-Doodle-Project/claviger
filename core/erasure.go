@@ -1020,6 +1020,19 @@ func ProcessErasures(app App) int {
 	}
 	defer erasureRunMu.Unlock()
 
+	release, ok := holdJobAcrossReplicas(app, erasureJobLock)
+	if !ok {
+		return 0
+	}
+	defer release()
+
+	// the replica that ran them is gone, or it would hold the job
+	if IsMultiReplica(app) {
+		if err := requeueRunningRequests(app, DataRequestTypeErase); err != nil {
+			app.Logger().Warn("Failed to queue the interrupted erasures again", "error", err)
+		}
+	}
+
 	ran := 0
 
 	// a request that failed in this pass waits for the next one (the cron, or a
@@ -1105,19 +1118,30 @@ func claimNextErasure(app App, skip map[string]bool) (*Record, error) {
 // resumeErasures puts the requests a crash left running back in the queue; the
 // progress stored on the row says where the job continues.
 func resumeErasures(app App) error {
-	n, err := app.CountRecords(CollectionNameDataRequests, dbx.HashExp{
-		"type": DataRequestTypeErase, "state": DataRequestStateRunning,
-	})
-	if err != nil || n == 0 {
-		return err
+	release, ok := holdJobAcrossReplicas(app, erasureJobLock)
+	if !ok {
+		return nil // another replica is running them
+	}
+	defer release()
+
+	return requeueRunningRequests(app, DataRequestTypeErase)
+}
+
+// replayErasures runs what a start owes after a restore. One replica does it.
+func replayErasures(app App) {
+	release, ok := holdJobAcrossReplicas(app, erasureJobLock)
+	if !ok {
+		return
+	}
+	defer release()
+
+	if _, err := ReplayErasureLog(app); err != nil {
+		app.Logger().Warn("Failed to replay the erasure log", "error", err)
 	}
 
-	_, err = app.NonconcurrentDB().Update(CollectionNameDataRequests,
-		dbx.Params{"state": DataRequestStateQueued},
-		dbx.HashExp{"type": DataRequestTypeErase, "state": DataRequestStateRunning},
-	).Execute()
-
-	return err
+	if err := BlankErasedAccounts(app); err != nil {
+		app.Logger().Error("Failed to empty the accounts erased earlier", "error", err)
+	}
 }
 
 // ExpireErasureConfirmations cancels the requests whose confirmation link was
@@ -1205,14 +1229,7 @@ func (app *BaseApp) registerErasureHooks() {
 						}
 					}()
 
-					if _, err := ReplayErasureLog(e.App); err != nil {
-						e.App.Logger().Warn("Failed to replay the erasure log", "error", err)
-					}
-
-					if err := BlankErasedAccounts(e.App); err != nil {
-						e.App.Logger().Error("Failed to empty the accounts erased earlier", "error", err)
-					}
-
+					replayErasures(e.App)
 					ProcessErasures(e.App)
 				}()
 			}
@@ -1234,6 +1251,7 @@ func (app *BaseApp) erasureCron() {
 	}
 
 	ProcessErasures(app)
+	reportStuckErasures(app, time.Now())
 	remindPendingErasures(app, time.Now())
 
 	if _, err := RetryErasureRevocations(app, time.Now()); err != nil {

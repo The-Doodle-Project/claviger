@@ -3,11 +3,141 @@ package core_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tools/hook"
 )
+
+// replayMails are the notices about a replay that did not run.
+func (w *erWorld) replayMails() int {
+	n := 0
+
+	for _, m := range w.f.app.TestMailer.Messages() {
+		if strings.Contains(m.Subject, "Erased people may be back") {
+			n++
+		}
+	}
+
+	return n
+}
+
+func runErasureJob(app core.App) {
+	for _, job := range app.Cron().Jobs() {
+		if job.Id() == "__clvErasureJob__" {
+			job.Run()
+		}
+	}
+}
+
+// A replay that fails is told once, and the job tries again while the carried
+// file is there.
+func TestErasureReplayFailureIsMailedOnceAndRetried(t *testing.T) {
+	w := newErWorld(t)
+	app := w.app()
+	path := filepath.Join(app.DataDir(), ".erasure_carry.json")
+	rows := `,"rows":[{"subjectHash":"abc","erasedAt":"2026-12-31 00:00:00.000Z"}]}`
+
+	if err := os.WriteFile(path, []byte(`{"secret":"c2hvcnQ="`+rows), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _ = core.ReplayErasureLog(app)
+	runErasureJob(app)
+
+	if got := w.replayMails(); got != superuserCount(t, app) {
+		t.Fatalf("expected one notice for each superuser, got %d", got)
+	}
+
+	// the cause is fixed: no restart is needed
+	fixed := `{"secret":"MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="` + rows
+	if err := os.WriteFile(path, []byte(fixed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	runErasureJob(app)
+
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("the job did not import the carried log: %v", err)
+	}
+}
+
+func TestErasureReplayWithoutItsSecretIsMailed(t *testing.T) {
+	w := newErWorld(t)
+	app := w.app()
+
+	w.seed(t, core.CollectionNameErasureLog, map[string]any{"subjectHash": "abc", "erasedAt": "2026-12-31 00:00:00.000Z"})
+
+	if _, err := core.ReplayErasureLog(app); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := w.replayMails(); got != superuserCount(t, app) {
+		t.Errorf("expected one notice for each superuser, got %d", got)
+	}
+}
+
+// A damaged carry file that an earlier restore left must not block the next
+// restore. It is kept, and the start after the restore says so: the log line of
+// the restore itself goes with the replaced auxiliary.db.
+func TestErasureDamagedCarryFileDoesNotBlockARestore(t *testing.T) {
+	w := newErWorld(t)
+	app := w.app()
+	requireSQLite(t, app)
+
+	if err := app.CreateBackup("before.zip"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(app.DataDir(), ".erasure_carry.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	noExec(app)
+
+	if err := app.RestoreBackup("before.zip"); err != nil {
+		t.Fatalf("the restore is blocked: %v", err)
+	}
+
+	if err := app.ClearBootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+
+	kept, err := filepath.Glob(filepath.Join(app.DataDir(), ".erasure_carry.damaged-*"))
+	if err != nil || len(kept) != 1 {
+		t.Fatalf("the damaged file must be kept: %v %v", kept, err)
+	}
+
+	if content, _ := os.ReadFile(kept[0]); string(content) != "{" {
+		t.Errorf("the kept file changed: %q", content)
+	}
+
+	if _, err := core.ReplayErasureLog(app); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := w.replayMails(); got != superuserCount(t, app) {
+		t.Errorf("expected one notice for each superuser, got %d", got)
+	}
+}
+
+// noExec keeps a restore from replacing the test process.
+func noExec(app core.App) {
+	app.OnTerminate().Bind(&hook.Handler[*core.TerminateEvent]{
+		Id:       "__testNoExec__",
+		Priority: -1000,
+		Func: func(e *core.TerminateEvent) error {
+			if e.IsRestart {
+				return nil
+			}
+			return e.Next()
+		},
+	})
+}
 
 // A carried log that cannot be imported must fail the replay loudly and stay
 // for the next start: dropping it would bring erased people back for good.
@@ -18,7 +148,6 @@ func TestErasureCarriedLogThatCannotBeImportedStays(t *testing.T) {
 	rows := `,"rows":[{"subjectHash":"abc","erasedAt":"2026-12-31 00:00:00.000Z"}]}`
 
 	for name, content := range map[string]string{
-		"not JSON":       "{",
 		"a short secret": `{"secret":"c2hvcnQ="` + rows,
 	} {
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
@@ -81,16 +210,7 @@ func TestErasureIsRepeatedAfterAnOwnRestore(t *testing.T) {
 	}
 
 	// everything of the restore but the exec of a new process
-	app.OnTerminate().Bind(&hook.Handler[*core.TerminateEvent]{
-		Id:       "__testNoExec__",
-		Priority: -1000,
-		Func: func(e *core.TerminateEvent) error {
-			if e.IsRestart {
-				return nil
-			}
-			return e.Next()
-		},
-	})
+	noExec(app)
 
 	if err := app.RestoreBackup("before.zip"); err != nil {
 		t.Fatal(err)

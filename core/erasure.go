@@ -1127,23 +1127,6 @@ func resumeErasures(app App) error {
 	return requeueRunningRequests(app, DataRequestTypeErase)
 }
 
-// replayErasures runs what a start owes after a restore. One replica does it.
-func replayErasures(app App) {
-	release, ok := holdJobAcrossReplicas(app, erasureJobLock)
-	if !ok {
-		return
-	}
-	defer release()
-
-	if _, err := ReplayErasureLog(app); err != nil {
-		app.Logger().Warn("Failed to replay the erasure log", "error", err)
-	}
-
-	if err := BlankErasedAccounts(app); err != nil {
-		app.Logger().Error("Failed to empty the accounts erased earlier", "error", err)
-	}
-}
-
 // ExpireErasureConfirmations cancels the requests whose confirmation link was
 // never used.
 func ExpireErasureConfirmations(app App) (int, error) {
@@ -1250,6 +1233,7 @@ func (app *BaseApp) erasureCron() {
 		app.Logger().Warn("Failed to expire erasure confirmations", "error", err)
 	}
 
+	retryErasureReplay(app)
 	ProcessErasures(app)
 	reportStuckErasures(app, time.Now())
 	remindPendingErasures(app, time.Now())

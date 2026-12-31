@@ -42,17 +42,36 @@ func carryErasureLog(app App, dir string) error {
 		return err
 	}
 
+	// never trust these either
+	_ = os.Remove(filepath.Join(dir, erasureCarryFailedFile))
+
+	// a restore is how a damaged database is recovered: what cannot be read must
+	// not block that, but somebody has to hear about it
+	var lost error
+
 	// one that an earlier restore left and no start has imported yet
 	carry, err := readErasureCarry(app)
 	if err != nil {
+		lost = fmt.Errorf("the carry file of an earlier restore is damaged and kept aside: %w", err)
+		carry = &erasureCarry{}
+
+		if err := keepDamagedCarry(app, dir); err != nil {
+			return err
+		}
+	}
+
+	if err := carryDamagedFiles(app, dir); err != nil {
 		return err
 	}
 
-	// a restore is how a damaged database is recovered: what cannot be read from
-	// it must not block that, but somebody has to hear about it
 	if err := carry.addLog(app); err != nil {
-		app.Logger().Error("The erasure log could not be carried over the restore; repeat the erasures made since the backup by hand",
-			"error", err.Error())
+		lost = errors.Join(lost, err)
+	}
+
+	if lost != nil {
+		if err := markFailedCarry(app, dir, lost); err != nil {
+			return err
+		}
 	}
 
 	if len(carry.Rows) == 0 {

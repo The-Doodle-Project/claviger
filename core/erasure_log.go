@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/tools/types"
@@ -65,9 +66,8 @@ func markErasureReplayed(app App, collection, id string) error {
 	return app.UnsafeWithoutHooks().Save(rec)
 }
 
-// ReplayErasureLog finds the people in the log who are back (a restore of an
-// older backup) and erases them again. It returns how many it found.
-func ReplayErasureLog(app App) (int, error) {
+// replayErasureLog is the replay itself, see ReplayErasureLog.
+func replayErasureLog(app App) (int, error) {
 	if ready, err := readyForErasureReplay(app); !ready {
 		return 0, err
 	}
@@ -81,7 +81,8 @@ func ReplayErasureLog(app App) (int, error) {
 	// matched, and a different key would erase the wrong people or nobody
 	if _, err := erasureSecret(app, false); err != nil {
 		if errors.Is(err, ErrErasureSecretMissing) {
-			app.Logger().Warn("The erasure log has rows but the erasure secret is missing; the replay is skipped. Restore the _params row \"erasureSecret\" from the backup of this database.")
+			loudErasureError(app, erasureNoSecretMsg)
+			tellSuperusersOfReplay(app)
 
 			return 0, nil
 		}
@@ -147,11 +148,12 @@ func ReplayErasureLog(app App) (int, error) {
 		}
 	}
 
-	found := 0
+	found, failed := 0, 0
 
 	for _, rec := range candidates {
 		if err := enqueueErasureReplay(app, rec); err != nil {
 			app.Logger().Warn("Failed to queue an erasure replay", "collection", rec.Collection().Name, "error", err.Error())
+			failed++
 
 			continue
 		}
@@ -161,6 +163,10 @@ func ReplayErasureLog(app App) (int, error) {
 
 	if found > 0 {
 		app.Logger().Warn("The erasure log found people who are back after a restore; erasing them again", "count", found)
+	}
+
+	if failed > 0 {
+		return found, fmt.Errorf("%d of the people who are back could not be queued again", failed)
 	}
 
 	return found, nil

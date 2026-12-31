@@ -191,6 +191,7 @@
     "core/erasure_log.go",
     "core/erasure_pending.go",
     "core/erasure_plan.go",
+    "core/erasure_replay.go",
     "core/erasure_restore.go",
     "core/erasure_revoke.go",
     "core/erasure_rows.go",

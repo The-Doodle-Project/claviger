@@ -2,6 +2,7 @@ package apis
 
 import (
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -35,6 +36,26 @@ var logRedactedParams = map[string]struct{}{
 	"user_code":       {}, // device-flow code the user types or scans (oidc/device.go)
 	"device_code":     {},
 	"code_verifier":   {}, // PKCE verifier
+}
+
+// filterLiterals matches the quoted values of a filter expression, including
+// one that is never closed.
+var filterLiterals = regexp.MustCompile(`'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|['"].*$`)
+
+// redactFilter replaces the quoted values of a raw (still escaped) filter
+// parameter: they are whatever the caller searched for, such as a username or
+// an e-mail address. A filter without one is returned as it was.
+func redactFilter(raw string) string {
+	decoded, err := url.QueryUnescape(raw)
+	if err != nil {
+		return redactedValue
+	}
+
+	if !filterLiterals.MatchString(decoded) {
+		return raw
+	}
+
+	return url.QueryEscape(filterLiterals.ReplaceAllString(decoded, "'"+redactedValue+"'"))
 }
 
 // logRedactedPathPrefixes lists the hosted routes that carry a secret in the
@@ -118,7 +139,7 @@ func redactParamList(list string) string {
 
 	parts := strings.Split(list, "&")
 	for i, part := range parts {
-		rawName, _, hasValue := strings.Cut(part, "=")
+		rawName, value, hasValue := strings.Cut(part, "=")
 		if !hasValue {
 			continue
 		}
@@ -126,8 +147,11 @@ func redactParamList(list string) string {
 		if decoded, err := url.QueryUnescape(name); err == nil {
 			name = decoded
 		}
-		if _, ok := logRedactedParams[strings.ToLower(strings.TrimSpace(name))]; ok {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if _, ok := logRedactedParams[name]; ok {
 			parts[i] = rawName + "=" + redactedValue
+		} else if name == "filter" {
+			parts[i] = rawName + "=" + redactFilter(value)
 		}
 	}
 

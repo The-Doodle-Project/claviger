@@ -8,6 +8,11 @@ func TestRedactURLForLog(t *testing.T) {
 	scenarios := []struct{ in, want string }{
 		{"/api/health", "/api/health"},
 		{"/x?a=1&b=2", "/x?a=1&b=2"},
+		// the values a filter compares with are personal data
+		{"/r?filter=username%3D%27kid%27&perPage=1", "/r?filter=username%3D%27REDACTED%27&perPage=1"},
+		{"/r?filter=(a='x\\'y'+%26%26+b=\"z\")", "/r?filter=%28a%3D%27REDACTED%27+%26%26+b%3D%27REDACTED%27%29"},
+		{"/r?filter=name~'unterminated", "/r?filter=name~%27REDACTED%27"},
+		{"/r?filter=total>5&sort=-created", "/r?filter=total>5&sort=-created"},
 		{"/oidc/end_session?id_token_hint=eyJ.a.b&post_logout_redirect_uri=https%3A%2F%2Fapp%2Fbye", "/oidc/end_session?id_token_hint=REDACTED&post_logout_redirect_uri=https%3A%2F%2Fapp%2Fbye"},
 		{"/x?ID_Token_Hint=abc&Code=1&SAMLResponse=PHN&SAMLRequest=zz", "/x?ID_Token_Hint=REDACTED&Code=REDACTED&SAMLResponse=REDACTED&SAMLRequest=REDACTED"},
 		{"/x?token=a&token=b&keep=c", "/x?token=REDACTED&token=REDACTED&keep=c"},

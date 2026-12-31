@@ -205,7 +205,7 @@ func (s *Store) deviceByDeviceHash(hash string) (*deviceRow, error) {
 	err := s.app.ConcurrentDB().NewQuery("SELECT " + deviceColumns + " FROM {{" + core.CollectionNameOAuthDeviceCodes + "}} WHERE [[deviceHash]] = {:h} LIMIT 1").
 		Bind(dbx.Params{"h": hash}).One(&row)
 	if err != nil {
-		return nil, errNotFound
+		return nil, notFound(err, errNotFound)
 	}
 
 	return &row, nil
@@ -286,13 +286,27 @@ func deviceExtraOf(st *op.DeviceAuthorizationState) (deviceExtra, bool) {
 // misspelling is the library's). It is the polling endpoint's brain:
 // context.DeadlineExceeded means slow_down, an error access_denied, and the
 // state says pending, denied, expired or done.
-func (s *Store) GetDeviceAuthorizatonState(_ context.Context, clientID, deviceCode string) (*op.DeviceAuthorizationState, error) {
+func (s *Store) GetDeviceAuthorizatonState(_ context.Context, clientID, deviceCode string) (state *op.DeviceAuthorizationState, result error) {
+	// "access_denied" is final for many devices: a poll that cannot be answered
+	// because storage failed asks the device to come back instead
+	unavailable := func(err error) error {
+		s.app.Logger().Warn("A device flow poll could not be answered", "error", err.Error())
+
+		return context.DeadlineExceeded
+	}
+
 	row, err := s.deviceByDeviceHash(hashToken(deviceCode))
+	if fault := (storageFault{}); errors.As(err, &fault) {
+		return nil, unavailable(fault.cause)
+	}
 	if err != nil || row.ClientId != clientID {
 		return nil, errNotFound
 	}
 
 	c, err := s.findClient(clientID)
+	if fault := (storageFault{}); errors.As(err, &fault) {
+		return nil, unavailable(fault.cause)
+	}
 	if err != nil || !c.AllowDeviceFlow {
 		return nil, errors.New("the client may not use the device authorization grant")
 	}
@@ -307,7 +321,7 @@ func (s *Store) GetDeviceAuthorizatonState(_ context.Context, clientID, deviceCo
 		"UPDATE {{"+core.CollectionNameOAuthDeviceCodes+"}} SET [[lastPoll]] = {:now} WHERE [[id]] = {:id} AND ([[lastPoll]] = '' OR [[lastPoll]] <= {:before})",
 		dbx.Params{"now": nowString(), "id": row.Id, "before": dateString(time.Now().Add(-interval))})
 	if err != nil {
-		return nil, err
+		return nil, unavailable(err)
 	}
 
 	if n == 0 {
@@ -319,7 +333,7 @@ func (s *Store) GetDeviceAuthorizatonState(_ context.Context, clientID, deviceCo
 		return nil, context.DeadlineExceeded
 	}
 
-	state := &op.DeviceAuthorizationState{
+	state = &op.DeviceAuthorizationState{
 		ClientID: row.ClientId, Scopes: parseList(row.Scopes), Expires: row.Expires.Time(),
 	}
 
@@ -337,7 +351,11 @@ func (s *Store) GetDeviceAuthorizatonState(_ context.Context, clientID, deviceCo
 		if ended, err := s.grantEnded(row.Sid, row.ClientId, row.CollectionRef, row.Subject); err != nil || ended {
 			state.Denied = ended
 
-			return state, err
+			if err != nil {
+				return nil, unavailable(err)
+			}
+
+			return state, nil
 		}
 
 		// the first poll that sees the approval takes it: one device_code, one set of tokens

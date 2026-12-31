@@ -66,6 +66,11 @@ func newSCIMEnv(t testing.TB) *scimEnv {
 	env := &scimEnv{t: t, app: app, mux: mux}
 	sys := &core.OrgActor{System: true}
 
+	// the organization has proved these domains, so its directory may vouch for them
+	seedVerifiedDomain(t, app, orgP1, "contoso.test")
+	seedVerifiedDomain(t, app, orgP1, "okta.test")
+	seedVerifiedDomain(t, app, orgP1, "x.test")
+
 	mk := func(org string) (*core.Record, string) {
 		o, err := app.FindRecordById(core.CollectionNameOrgs, org)
 		orgMust(t, err)
@@ -349,6 +354,60 @@ const oktaCreate = `{
  "locale":"en-US","externalId":"00u1abcd",
  "password":"ignored-never-set","active":true
 }`
+
+func seedVerifiedDomain(t testing.TB, app core.App, org, domain string) {
+	t.Helper()
+
+	conns, err := app.FindCollectionByNameOrId(core.CollectionNameSSOConnections)
+	orgMust(t, err)
+	conn := core.NewRecord(conns)
+	conn.Set("org", org)
+	conn.Set("name", domain)
+	conn.Set("type", "oidc")
+
+	domains, err := app.FindCollectionByNameOrId(core.CollectionNameSSODomains)
+	orgMust(t, err)
+	claim := core.NewRecord(domains)
+	claim.Set("org", org)
+	claim.Set("domain", domain)
+	claim.Set("token", "seeded")
+	claim.Set("status", core.SSODomainVerified)
+
+	orgMust(t, app.SaveNoValidate(conn))
+	claim.Set("connection", conn.Id)
+	orgMust(t, app.SaveNoValidate(claim))
+}
+
+// SCIM proves nothing about a mailbox: only an address at a domain the
+// organization verified is taken as proved.
+func TestSCIMDoesNotVouchForForeignAddresses(t *testing.T) {
+	t.Parallel()
+	env := newSCIMEnv(t)
+
+	create := func(email string) string {
+		out := env.expect(201, "POST", "/scim/v2/Users",
+			`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"`+email+`","active":true}`, env.tokP1)
+
+		return out["id"].(string)
+	}
+	rename := func(status int, id, email string) {
+		env.expect(status, "PATCH", "/scim/v2/Users/"+id,
+			patchBody(`[{"op":"Replace","path":"userName","value":"`+email+`"}]`), env.tokP1)
+	}
+
+	foreign := create("victim@elsewhere.test")
+	if env.userByEmail("victim@elsewhere.test").Verified() {
+		t.Fatal("an address at a domain the organization never proved must stay unverified")
+	}
+	rename(400, foreign, "mine@contoso.test")
+
+	own := create("pat@contoso.test")
+	if !env.userByEmail("pat@contoso.test").Verified() {
+		t.Fatal("an address at the organization's own domain is verified")
+	}
+	rename(400, own, "attacker@elsewhere.test")
+	rename(200, own, "pat.new@contoso.test")
+}
 
 func TestSCIMUserCreateEntraAndOkta(t *testing.T) {
 	t.Parallel()
@@ -656,7 +715,8 @@ func TestSCIMUserPutAndPatch(t *testing.T) {
 	}
 
 	// userName replace and a conflicting email
-	env.expectErr(409, "uniqueness", "PATCH", url, patchBody(`[{"op":"replace","path":"userName","value":"alice@orgs.test"}]`), env.tokP1)
+	env.expect(201, "POST", "/scim/v2/Users", `{"userName":"taken@contoso.test"}`, env.tokP1)
+	env.expectErr(409, "uniqueness", "PATCH", url, patchBody(`[{"op":"replace","path":"userName","value":"taken@contoso.test"}]`), env.tokP1)
 	env.expectErr(400, "invalidValue", "PATCH", url, patchBody(`[{"op":"replace","path":"userName","value":"nope"}]`), env.tokP1)
 	env.expect(200, "PATCH", url, patchBody(`[{"op":"replace","path":"userName","value":"renamed@contoso.test"}]`), env.tokP1)
 

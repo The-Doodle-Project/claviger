@@ -14,6 +14,20 @@ func sp(s string) *string { return &s }
 func TestSCIMCreateUserAccountBranches(t *testing.T) {
 	w := newTrWorld(t)
 
+	claims, err := w.app.FindCollectionByNameOrId(core.CollectionNameSSODomains)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim := core.NewRecord(claims)
+	claim.Set("org", w.org1.Id)
+	claim.Set("connection", "seededconnecti1")
+	claim.Set("domain", "x.test")
+	claim.Set("token", "seeded")
+	claim.Set("status", core.SSODomainVerified)
+	if err := w.app.SaveNoValidate(claim); err != nil {
+		t.Fatal(err)
+	}
+
 	// a new email: SCIM makes a verified account with a name and owns it
 	member, user, err := core.SCIMCreateUser(w.app, w.ctx, w.org1, core.SCIMUserAttrs{
 		UserName: sp("Newbie@X.test"), GivenName: sp("Ada"), FamilyName: sp("Lovelace"), ExternalId: sp("ext-1"),

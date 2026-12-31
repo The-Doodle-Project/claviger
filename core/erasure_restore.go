@@ -48,8 +48,11 @@ func carryErasureLog(app App, dir string) error {
 		return err
 	}
 
+	// a restore is how a damaged database is recovered: what cannot be read from
+	// it must not block that, but somebody has to hear about it
 	if err := carry.addLog(app); err != nil {
-		return err
+		app.Logger().Error("The erasure log could not be carried over the restore; repeat the erasures made since the backup by hand",
+			"error", err.Error())
 	}
 
 	if len(carry.Rows) == 0 {
@@ -90,6 +93,7 @@ func (carry *erasureCarry) addLog(app App) error {
 		return err
 	}
 
+	// without the secret the rows match nobody: the replay says so at start
 	secret, err := erasureSecret(app, false)
 	if err != nil {
 		return err

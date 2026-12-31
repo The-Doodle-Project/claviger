@@ -40,6 +40,7 @@ test("SSO admin: connection from the Okta preset, domain claim, enable and delet
     await connRow.getByRole("button", { name: "Edit" }).click();
     await expect(admin.getByLabel("Client secret")).toHaveValue("");
     await expect(admin.getByLabel("Client secret")).toHaveAttribute("placeholder", /stored/);
+    await expect(admin.locator(".sso-modal")).toContainText("Refuses password, email-code and text message sign-in");
     await admin.getByRole("button", { name: "Cancel" }).click();
     await expect(admin.locator(".sso-modal")).toHaveCount(0);
 

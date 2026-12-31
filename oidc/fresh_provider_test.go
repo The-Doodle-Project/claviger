@@ -249,7 +249,8 @@ func TestProviderIsAskedForAFreshSignIn(t *testing.T) {
 func TestProviderSignInMustBeFresh(t *testing.T) {
 	p := newStubProvider(t)
 	strict := map[string]any{"requireAuthTime": true}
-	ago := func(d time.Duration) jwt.MapClaims { return jwt.MapClaims{"auth_time": time.Now().Add(-d).Unix()} }
+	built := time.Now()
+	ago := func(d time.Duration) jwt.MapClaims { return jwt.MapClaims{"auth_time": built.Add(-d).Unix()} }
 
 	for name, c := range map[string]struct {
 		provider core.OAuth2ProviderConfig
@@ -284,6 +285,11 @@ func TestProviderSignInMustBeFresh(t *testing.T) {
 		"the demand was edited away, no ID tok": {p.config("microsoft", nil), nil, nil, "", true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
+			// the table is built once, but a slow machine reaches a row minutes later
+			if at, ok := c.claims["auth_time"].(int64); ok {
+				c.claims["auth_time"] = at + int64(time.Since(built).Seconds())
+			}
+
 			e, client := newProviderEnv(t, c.provider)
 			tr := e.browser().newTrip(client, c.provider.Name, c.demand)
 			tr.leave()

@@ -277,24 +277,8 @@ func recordTOTPDisable(e *core.RequestEvent) error {
 			return firstApiError(err, e.BadRequestError("An error occurred while validating the submitted data.", err))
 		}
 
-		attempt, err := reserveProofAttempt(e, "manage", e.Auth)
-		if err != nil {
+		if err := checkManageCode(e, t, form.Code, true); err != nil {
 			return err
-		}
-
-		ok, err := verifySecondFactor(auditContext(e), e.App, t, form.Code, true)
-		if err != nil {
-			attempt.right()
-
-			return e.InternalServerError("Failed to verify the code.", err)
-		}
-		if ok {
-			attempt.right()
-		}
-		if !ok {
-			return e.BadRequestError("Invalid code.", validation.Errors{
-				"code": validation.NewError("validation_invalid_totp", "Invalid or expired code."),
-			})
 		}
 	}
 
@@ -330,24 +314,8 @@ func recordTOTPRegenerateBackupCodes(e *core.RequestEvent) error {
 		return e.BadRequestError("TOTP is not enabled.", nil)
 	}
 
-	attempt, err := reserveProofAttempt(e, "manage", e.Auth)
-	if err != nil {
+	if err := checkManageCode(e, t, form.Code, false); err != nil {
 		return err
-	}
-
-	ok, err := verifySecondFactor(auditContext(e), e.App, t, form.Code, false)
-	if err != nil {
-		attempt.right()
-
-		return e.InternalServerError("Failed to verify the code.", err)
-	}
-	if ok {
-		attempt.right()
-	}
-	if !ok {
-		return e.BadRequestError("Invalid code.", validation.Errors{
-			"code": validation.NewError("validation_invalid_totp", "Invalid or expired code."),
-		})
 	}
 
 	codes, hashes, err := generateBackupCodes(totpBackupCodeCount)

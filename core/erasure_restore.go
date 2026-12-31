@@ -42,40 +42,14 @@ func carryErasureLog(app App, dir string) error {
 		return err
 	}
 
-	var carry erasureCarry
-
 	// one that an earlier restore left and no start has imported yet
-	raw, err := os.ReadFile(filepath.Join(app.DataDir(), erasureCarryFile))
-	if err == nil {
-		if err := json.Unmarshal(raw, &carry); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	carry, err := readErasureCarry(app)
+	if err != nil {
 		return err
 	}
 
-	if ErasureAvailable(app) {
-		logRows, err := app.FindAllRecords(CollectionNameErasureLog)
-		if err != nil {
-			return err
-		}
-
-		if len(logRows) > 0 {
-			secret, err := erasureSecret(app, false)
-			if err != nil {
-				return err
-			}
-
-			carry.Secret = base64.StdEncoding.EncodeToString(secret)
-		}
-
-		for _, r := range logRows {
-			carry.Rows = append(carry.Rows, erasureCarryRow{
-				SubjectHash: r.GetString("subjectHash"),
-				ErasedAt:    r.GetString("erasedAt"),
-				Collections: r.GetStringSlice("collections"),
-			})
-		}
+	if err := carry.addLog(app); err != nil {
+		return err
 	}
 
 	if len(carry.Rows) == 0 {
@@ -90,21 +64,71 @@ func carryErasureLog(app App, dir string) error {
 	return os.WriteFile(path, out, 0o600)
 }
 
+// readErasureCarry reads the carried file of app, empty when there is none.
+func readErasureCarry(app App) (*erasureCarry, error) {
+	carry := &erasureCarry{}
+
+	raw, err := os.ReadFile(filepath.Join(app.DataDir(), erasureCarryFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return carry, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return carry, json.Unmarshal(raw, carry)
+}
+
+// addLog adds the erasure log of app and its secret.
+func (carry *erasureCarry) addLog(app App) error {
+	if !ErasureAvailable(app) {
+		return nil
+	}
+
+	logRows, err := app.FindAllRecords(CollectionNameErasureLog)
+	if err != nil || len(logRows) == 0 {
+		return err
+	}
+
+	secret, err := erasureSecret(app, false)
+	if err != nil {
+		return err
+	}
+
+	carry.Secret = base64.StdEncoding.EncodeToString(secret)
+
+	for _, r := range logRows {
+		carry.Rows = append(carry.Rows, erasureCarryRow{
+			SubjectHash: r.GetString("subjectHash"),
+			ErasedAt:    r.GetString("erasedAt"),
+			Collections: r.GetStringSlice("collections"),
+		})
+	}
+
+	return nil
+}
+
+// readyForErasureReplay reports whether there can be anything to replay, after
+// importing what a restore carried over.
+func readyForErasureReplay(app App) (bool, error) {
+	if !ErasureAvailable(app) {
+		return false, nil
+	}
+
+	if err := importCarriedErasureLog(app); err != nil {
+		return false, fmt.Errorf("failed to import the erasure log carried over a restore: %w", err)
+	}
+
+	return true, nil
+}
+
 // importCarriedErasureLog adds the rows a restore carried over to the log of
 // the restored database. The file stays until everything in it is stored.
 func importCarriedErasureLog(app App) error {
 	path := filepath.Join(app.DataDir(), erasureCarryFile)
 
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-
-	var carry erasureCarry
-	if err := json.Unmarshal(raw, &carry); err != nil {
+	carry, err := readErasureCarry(app)
+	if err != nil || len(carry.Rows) == 0 {
 		return err
 	}
 

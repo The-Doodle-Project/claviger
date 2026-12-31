@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tools/security"
 )
@@ -134,6 +135,31 @@ func checkSignInCode(e *core.RequestEvent, record *core.Record, t *core.TOTP, co
 	}
 	if !ok {
 		return e.BadRequestError("Invalid code.", errors.New("invalid TOTP or backup code"))
+	}
+
+	attempt.right()
+
+	return nil
+}
+
+// checkManageCode checks the code a signed-in person gives to change their
+// second factor. Wrong codes count per account, like those of a sign-in.
+func checkManageCode(e *core.RequestEvent, t *core.TOTP, code string, allowBackup bool) error {
+	attempt, err := reserveProofAttempt(e, "manage", e.Auth)
+	if err != nil {
+		return err
+	}
+
+	ok, err := verifySecondFactor(auditContext(e), e.App, t, code, allowBackup)
+	if err != nil {
+		attempt.right()
+
+		return e.InternalServerError("Failed to verify the code.", err)
+	}
+	if !ok {
+		return e.BadRequestError("Invalid code.", validation.Errors{
+			"code": validation.NewError("validation_invalid_totp", "Invalid or expired code."),
+		})
 	}
 
 	attempt.right()

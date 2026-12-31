@@ -265,38 +265,49 @@ func existsAfterConflict(app App, col *Collection, email string) bool {
 	return err == nil
 }
 
+// scimEmailChange returns the new email of the account when a asks for one that
+// SCIM may apply, "" when it asks for none.
+func scimEmailChange(app App, org, user *Record, a SCIMUserAttrs, owns bool) (string, error) {
+	raw := a.email()
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+
+	norm, nerr := NormalizeInvitationEmail(raw)
+	if nerr != nil {
+		return "", scimErr(400, "invalidValue", "userName must be an email address.")
+	}
+
+	if strings.EqualFold(norm, user.Email()) {
+		return "", nil
+	}
+
+	if !owns {
+		return "", scimErr(400, "mutability",
+			"The email of this account cannot be changed by SCIM: the account is not owned by this organization's provisioning.")
+	}
+
+	// with both mailboxes at its own domains the organization gains nothing by
+	// the change; any other change could hand it somebody's account
+	if !scimVouchesFor(app, org, user.Email()) || !scimVouchesFor(app, org, norm) {
+		return "", scimErr(400, "mutability", "SCIM can change an email only between domains this organization has verified.")
+	}
+
+	if other, err := app.FindAuthRecordByEmail(user.Collection(), norm); err == nil && other.Id != user.Id {
+		return "", scimErr(409, "uniqueness", "An account with that email already exists.")
+	}
+
+	return norm, nil
+}
+
 // SCIMUpdateUser applies the provided attributes to a member.
 func SCIMUpdateUser(app App, ctx context.Context, org, member, user *Record, a SCIMUserAttrs) (*Record, *Record, error) {
 	col := user.Collection()
 	owns := SCIMOwnsAccount(app, member, user)
 
-	var newEmail string
-
-	if raw := a.email(); strings.TrimSpace(raw) != "" {
-		norm, nerr := NormalizeInvitationEmail(raw)
-		if nerr != nil {
-			return nil, nil, scimErr(400, "invalidValue", "userName must be an email address.")
-		}
-
-		if !strings.EqualFold(norm, user.Email()) {
-			if !owns {
-				return nil, nil, scimErr(400, "mutability",
-					"The email of this account cannot be changed by SCIM: the account is not owned by this organization's provisioning.")
-			}
-
-			// with both mailboxes at its own domains the organization gains nothing
-			// by the change; any other change could hand it somebody's account
-			if !scimVouchesFor(app, org, user.Email()) || !scimVouchesFor(app, org, norm) {
-				return nil, nil, scimErr(400, "mutability",
-					"SCIM can change an email only between domains this organization has verified.")
-			}
-
-			if other, err := app.FindAuthRecordByEmail(col, norm); err == nil && other.Id != user.Id {
-				return nil, nil, scimErr(409, "uniqueness", "An account with that email already exists.")
-			}
-
-			newEmail = norm
-		}
+	newEmail, err := scimEmailChange(app, org, user, a, owns)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	patch := OrgMemberPatch{}

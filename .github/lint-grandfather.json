@@ -2006,12 +2006,6 @@
     },
     {
       "file": "oidc/device.go",
-      "func": "Store.GetDeviceAuthorizatonState",
-      "kind": "cyclo",
-      "value": 16
-    },
-    {
-      "file": "oidc/device.go",
       "func": "Store.StoreDeviceAuthorization",
       "kind": "cyclo",
       "value": 12

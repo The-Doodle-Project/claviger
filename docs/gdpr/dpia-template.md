@@ -191,7 +191,7 @@ Rate each risk: likelihood (low / medium / high) and severity (low / medium / hi
 | R7 | A guardian flag is wrong (custody, court order) | [ ... ] | [ ... ] | Flag is a church record. Staff can remove at once |
 | R8 | Wrong person recovers an account (impersonation) | [ ... ] | [ ... ] | Staff-vouched recovery, two staff for owners and admins |
 | R9 | A request for erasure or export is missed or late | [ ... ] | [ ... ] | Request table with due dates |
-| R10 | Erased data returns from a backup | [ ... ] | [ ... ] | Erasure log and re-erasure after restore |
+| R10 | Erased data returns from a backup | [ ... ] | [ ... ] | Erasure log and re-erasure after a zip restore; repeat erasures by hand after a snapshot or database restore |
 | R11 | Data kept too long | [ ... ] | [ ... ] | No policy by default. You must set them |
 | R12 | Export contains another person's data | [ ... ] | [ ... ] | Own rows only, other members left out. Review your own collections |
 | R13 | A connected app or webhook receives more than needed | [ ... ] | [ ... ] | Scopes, redacted payloads |

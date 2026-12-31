@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/tools/types"
@@ -70,6 +71,10 @@ func markErasureReplayed(app App, collection, id string) error {
 func ReplayErasureLog(app App) (int, error) {
 	if !ErasureAvailable(app) {
 		return 0, nil
+	}
+
+	if err := importCarriedErasureLog(app); err != nil {
+		return 0, fmt.Errorf("failed to import the erasure log carried over a restore: %w", err)
 	}
 
 	logRows, err := app.FindAllRecords(CollectionNameErasureLog)

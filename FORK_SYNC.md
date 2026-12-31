@@ -184,6 +184,7 @@ Upstream-owned files the fork edits. Re-check these on every sync merge (conflic
 | --- | --- |
 | `core/backup.go` | Auto backup starts a background restore verification after the heartbeat (#78). |
 | `core/backup_create.go` | Writes `.claviger_backup_manifest.json` (per-table row counts) into every archive; `zipWriter.copyBytesToZip` (#78). |
+| `core/backup_restore.go` | `carryErasureLog` before the data dir swap (`core/erasure_restore.go`; test `TestErasureIsRepeatedAfterAnOwnRestore`). |
 | `core/backup_restore.go` | Drops the manifest from the extracted dir so it never lands in `pb_data` (#78). |
 | `core/settings_model.go` | `BackupsConfig.DisableVerify` (#78). Exact-JSON assertions in `core/settings_model_test.go` carry the field. |
 | `core/backup_test.go` | `verifyBackupContent` expects the manifest entry (#78). |

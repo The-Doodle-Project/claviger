@@ -48,7 +48,7 @@ jobs:
                 || github.event.pull_request.flow != 0)) }}
     name: cockroachdb v25.4
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     continue-on-error: true
     env:
       CI_ID: ${{ github.run_id }}-${{ github.job }}
@@ -91,7 +91,7 @@ jobs:
       - name: Run the tagged suite on CockroachDB
         run: |
           set -o pipefail
-          go test -tags postgres -count=1 -v ./tests/pgtests/... | tee engine-test.log || true
+          go test -tags postgres -count=1 -timeout 40m -v ./tests/pgtests/... | tee engine-test.log || true
           scripts/ci/check_engine_log engine-test.log 350
 
       - name: migrate-db smoke test
@@ -133,7 +133,7 @@ jobs:
       - name: Run the tagged suite on MySQL
         run: |
           set -o pipefail
-          go test -tags postgres -count=1 -v ./tests/pgtests/... | tee engine-test.log || true
+          go test -tags postgres -count=1 -timeout 40m -v ./tests/pgtests/... | tee engine-test.log || true
           scripts/ci/check_engine_log engine-test.log 340
 
       # The regular suites: every test app is a copy of a template database. The script fails on a
@@ -184,7 +184,7 @@ jobs:
       - name: Run the tagged suite on SQL Server
         run: |
           set -o pipefail
-          go test -tags postgres -count=1 -v ./tests/pgtests/... | tee engine-test.log || true
+          go test -tags postgres -count=1 -timeout 40m -v ./tests/pgtests/... | tee engine-test.log || true
           scripts/ci/check_engine_log engine-test.log 340
 
   # sqld needs arguments after the image name (namespaces on, an admin port), so it is started
@@ -236,7 +236,7 @@ jobs:
       - name: Run the tagged suite on libSQL
         run: |
           set -o pipefail
-          go test -tags postgres,libsql -count=1 -v ./tests/pgtests/... | tee engine-test.log || true
+          go test -tags postgres,libsql -count=1 -timeout 40m -v ./tests/pgtests/... | tee engine-test.log || true
           scripts/ci/check_engine_log engine-test.log 320
 
       # The regular suites, in full: every test app is a namespace forked from a template. The

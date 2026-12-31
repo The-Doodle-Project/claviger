@@ -158,7 +158,11 @@ func refuseUpdates(t *testing.T, e *env, table string) (allow func()) {
 			t.Fatal(err)
 		}
 	}
-	if core.DialectOf(e.app).Name() == dialect.PostgresName {
+	if name := core.DialectOf(e.app).Name(); name == dialect.MySQLName || name == dialect.MariaDBName {
+		run("CREATE TRIGGER refuse_updates BEFORE UPDATE ON {{" + table + "}} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'disk full'")
+		return func() { run("DROP TRIGGER refuse_updates") }
+	}
+	if name := core.DialectOf(e.app).Name(); name == dialect.PostgresName || name == dialect.CockroachName {
 		run("CREATE OR REPLACE FUNCTION refuse_updates() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'disk full'; END $$ LANGUAGE plpgsql")
 		run("CREATE TRIGGER refuse_updates BEFORE UPDATE ON {{" + table + "}} FOR EACH ROW EXECUTE FUNCTION refuse_updates()")
 		return func() { run("DROP TRIGGER refuse_updates ON {{" + table + "}}") }

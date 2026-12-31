@@ -81,6 +81,43 @@ func TestErasureThatStaysRunningIsReportedOnce(t *testing.T) {
 	}
 }
 
+// A replay row has no waiting period, and a mail server that is down must not
+// stop the job.
+func TestErasureStuckReportSurvivesAMailFailure(t *testing.T) {
+	w := newErWorld(t)
+	app := w.app()
+
+	tried := 0
+	app.OnMailerSend().BindFunc(func(*core.MailerEvent) error {
+		tried++
+
+		return errors.New("the mail server is down")
+	})
+
+	days := 14
+	req := w.request(t, w.users["gwen"], &days)
+	tried = 0
+
+	_, err := app.NonconcurrentDB().Update(core.CollectionNameDataRequests, dbx.Params{
+		"state":      core.DataRequestStateRunning,
+		"graceUntil": "",
+		"created":    time.Now().Add(-3 * time.Hour).UTC().Format("2006-01-02 15:04:05.000Z"),
+	}, dbx.HashExp{"id": req.Id}).Execute()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, job := range app.Cron().Jobs() {
+		if job.Id() == "__clvErasureJob__" {
+			job.Run()
+		}
+	}
+
+	if tried != superuserCount(t, app) {
+		t.Errorf("expected one try for each superuser, got %d", tried)
+	}
+}
+
 func TestErasureThatGivesUpTellsTheSuperusers(t *testing.T) {
 	w := newErWorld(t)
 	app := w.app()

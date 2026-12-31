@@ -4,8 +4,8 @@ package pgtests
 
 import (
 	"context"
-	"database/sql"
 	"net/http"
+	"sync"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -21,7 +21,7 @@ func TestMultiReplicaStartLeavesARunningJobAlone(t *testing.T) {
 	rs := newReplicas(t, 2)
 	app := rs.apps[1]
 
-	var db *sql.DB = app.ConcurrentDB().(*dbx.DB).DB()
+	db := app.ConcurrentDB().(*dbx.DB).DB()
 
 	users, err := app.FindCollectionByNameOrId("users")
 	if err != nil {
@@ -39,10 +39,11 @@ func TestMultiReplicaStartLeavesARunningJobAlone(t *testing.T) {
 	} {
 		t.Run(kind, func(t *testing.T) {
 			// the other replica: it holds the job and its request is running
-			release, ok, err := replica.TryLock(context.Background(), db, lock)
+			unlock, ok, err := replica.TryLock(context.Background(), db, lock)
 			if err != nil || !ok {
 				t.Fatalf("lock: %v %v", ok, err)
 			}
+			release := sync.OnceFunc(unlock)
 			defer release()
 
 			req := core.NewRecord(requests)
@@ -85,7 +86,6 @@ func TestMultiReplicaStartLeavesARunningJobAlone(t *testing.T) {
 
 			// nobody holds the job any more: the request was left by a crash
 			release()
-			release = func() {}
 
 			if kind == core.DataRequestTypeErase {
 				core.ProcessErasures(app)

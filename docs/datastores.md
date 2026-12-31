@@ -320,7 +320,7 @@ The seam is the `Dialect` interface in `tools/dialect`. Code that has to differ 
 
 ## CockroachDB
 
-Status: **supported on a single cluster, one or several nodes of it** (issue #106). CockroachDB speaks the PostgreSQL wire protocol and most of its SQL, so it is the PostgreSQL dialect with a CockroachDB variant (`dialect.Cockroach`, name `cockroach`); the PostgreSQL sections above (what works, how data is stored, backups, your own SQL, `migrate-db`) apply unless this section says otherwise. The tagged suites (`tests/pgtests`) pass against CockroachDB v25.4: 439 tests pass and the rest are the skips listed below.
+Status: **supported on a single cluster, one or several nodes of it** (issue #106). CockroachDB speaks the PostgreSQL wire protocol and most of its SQL, so it is the PostgreSQL dialect with a CockroachDB variant (`dialect.Cockroach`, name `cockroach`); the PostgreSQL sections above (what works, how data is stored, backups, your own SQL, `migrate-db`) apply unless this section says otherwise. The tagged suites (`tests/pgtests`) pass against CockroachDB v25.4: 441 tests pass and the rest are the skips listed below (26 known gaps; the run takes about an hour).
 
 ### Turning it on
 

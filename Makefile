@@ -7,6 +7,7 @@ shellcheck:
 
 test-entrypoint:
 	TEST_SH=sh sh scripts/test_entrypoint_encryption.sh
+	TEST_SH=sh sh scripts/test_entrypoint_litestream.sh
 
 release:
 	goreleaser release --skip=publish --clean

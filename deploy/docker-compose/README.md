@@ -93,7 +93,11 @@ variable switches replication on. Back up `PB_ENCRYPTION_KEY` separately: Litest
 does not store it.
 
 On a new host with an empty volume and the same `.env`, the container restores
-from the replica before it starts.
+from the replica before it starts. If that restore fails (wrong credentials, no
+network, a damaged replica), the container stops with an error instead of starting
+empty. A replica that does not exist yet is not a failure. To start with an empty
+database on purpose, set `LITESTREAM_ALLOW_EMPTY=true` in the container's
+environment for that one start.
 
 You can also use the Backups page in the dashboard.
 

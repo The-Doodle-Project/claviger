@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tools/security"
 )
 
 // Wrong-guess budgets of the proofs that guard a credential change: the TOTP
@@ -17,13 +18,20 @@ import (
 // spraying many accounts. It is a flood guard, not the guess limit: every
 // account behind one shared address (a NAT) draws on it, so it is generous.
 //
+// A second, longer budget per account bounds the guesses of somebody who waits
+// out the short one. It is keyed to the account's tokenKey as well, so a new
+// password (which the guesser does not know) starts it again.
+//
 // A slot is reserved before the value is checked, so a burst cannot overshoot,
-// and given back when the value was right: honest use spends nothing. An empty
+// and given back when the value was right or could not be checked: honest use
+// spends nothing. An empty
 // or missing value never reaches here (the caller answers "required").
 const (
 	proofWrongPerAccount = 5
 	proofWrongPerAddress = 100
 	proofWindow          = 180 * time.Second
+	proofWrongPerDay     = 50
+	proofDay             = 24 * time.Hour
 
 	proofStoreKeyPrefix = "__clvProofAttempts__"
 )
@@ -33,6 +41,7 @@ type proofLimits struct {
 	cleaned   time.Time
 	perRecord *FixedWindowLimiter
 	perIP     *FixedWindowLimiter
+	perDay    *FixedWindowLimiter
 }
 
 func proofLimitsFor(app core.App, flow string) *proofLimits {
@@ -47,12 +56,14 @@ func proofLimitsFor(app core.App, flow string) *proofLimits {
 	if pl.perRecord == nil {
 		pl.perRecord = NewFixedWindowLimiter(app, "proof:totp:password:"+flow+":account", proofWrongPerAccount, proofWindow)
 		pl.perIP = NewFixedWindowLimiter(app, "proof:totp:password:"+flow+":address", proofWrongPerAddress, proofWindow)
+		pl.perDay = NewFixedWindowLimiter(app, "proof:totp:password:"+flow+":day", proofWrongPerDay, proofDay)
 	}
 
 	if time.Since(pl.cleaned) >= time.Minute {
 		pl.cleaned = time.Now()
 		pl.perRecord.Clean()
 		pl.perIP.Clean()
+		pl.perDay.Clean()
 	}
 
 	return pl
@@ -62,6 +73,7 @@ func proofLimitsFor(app core.App, flow string) *proofLimits {
 type proofAttempt struct {
 	pl     *proofLimits
 	record string
+	day    string
 	ip     string
 }
 
@@ -70,15 +82,24 @@ type proofAttempt struct {
 // before checking it, and call right() when the value was right.
 func reserveProofAttempt(e *core.RequestEvent, flow string, record *core.Record) (*proofAttempt, error) {
 	pl := proofLimitsFor(e.App, flow)
-	a := &proofAttempt{pl: pl, record: record.Id, ip: e.RealIP()}
+	a := &proofAttempt{pl: pl, record: record.Id, day: record.Id + ":" + security.SHA256(record.TokenKey()), ip: e.RealIP()}
 
 	if ok, _ := pl.perRecord.Allow(a.record); !ok {
 		return nil, e.TooManyRequestsError("Too many attempts, please try again later.", errors.New("proof attempts spent for the account"))
 	}
 
+	if ok, _ := pl.perDay.Allow(a.day); !ok {
+		pl.perRecord.Refund(a.record)
+		e.App.Logger().Warn("The account's daily budget of wrong second factor codes is spent",
+			"flow", flow, "collection", record.Collection().Name, "recordId", record.Id)
+
+		return nil, e.TooManyRequestsError("Too many attempts, please try again later.", errors.New("proof attempts spent for the account today"))
+	}
+
 	if a.ip != "" {
 		if ok, _ := pl.perIP.Allow(a.ip); !ok {
 			pl.perRecord.Refund(a.record)
+			pl.perDay.Refund(a.day)
 
 			return nil, e.TooManyRequestsError("Too many attempts, please try again later.", errors.New("proof attempts spent for the address"))
 		}
@@ -87,9 +108,10 @@ func reserveProofAttempt(e *core.RequestEvent, flow string, record *core.Record)
 	return a, nil
 }
 
-// right gives the slot back: the value was correct.
+// right gives the slot back: the value was correct, or could not be checked.
 func (a *proofAttempt) right() {
 	a.pl.perRecord.Refund(a.record)
+	a.pl.perDay.Refund(a.day)
 
 	if a.ip != "" {
 		a.pl.perIP.Refund(a.ip)
@@ -106,6 +128,8 @@ func checkSignInCode(e *core.RequestEvent, record *core.Record, t *core.TOTP, co
 
 	ok, err := verifySecondFactor(auditContextAs(e, record), e.App, t, code, true)
 	if err != nil {
+		attempt.right()
+
 		return e.InternalServerError("Failed to verify the code.", err)
 	}
 	if !ok {

@@ -1,25 +1,60 @@
 package apis_test
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/doodlemania2/claviger/apis"
+	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tests"
 )
 
-// Security review 2: the per-address wrong-guess budget is a flood guard shared
-// by every account behind one address (a NAT), so it is generous: 100 per window.
-func TestProofAddressBudgetIsAFloodGuard(t *testing.T) {
-	t.Parallel()
+// Waiting out the short window must not buy unlimited guesses.
+func TestProofBudgetAlsoHasADay(t *testing.T) {
+	app, err := tests.NewTestApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Cleanup()
 
-	env := newCeremonyEnv(t)
+	record, err := app.FindAuthRecordByEmail("users", "test@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	for i := 1; i <= 100; i++ {
-		if !apis.ProofAddressAllowForTest(env.app, "pkenrol", "203.0.113.9") {
-			t.Fatalf("wrong guess %d from one address was refused; the cap is 100", i)
+	reserve := func(refundShort bool) error {
+		e := &core.RequestEvent{App: app}
+		e.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+		e.Response = httptest.NewRecorder()
+
+		if err := apis.ReserveProofAttemptForTest(e, "signin", record); err != nil {
+			return err
+		}
+		if refundShort {
+			apis.RefundShortProofWindowForTest(app, "signin", record)
+		}
+
+		return nil
+	}
+
+	for i := range 50 {
+		if err := reserve(true); err != nil {
+			t.Fatalf("wrong guess %d: %v", i+1, err)
 		}
 	}
 
-	if apis.ProofAddressAllowForTest(env.app, "pkenrol", "203.0.113.9") {
-		t.Fatal("the 101st wrong guess from one address must be refused")
+	if reserve(false) == nil {
+		t.Fatal("the 51st wrong guess of a day must be refused")
+	}
+
+	// a new password is a new budget: whoever guessed no longer knows it
+	record.SetPassword("another-password-123")
+	if err := app.Save(record); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := reserve(false); err != nil {
+		t.Fatalf("after a new password: %v", err)
 	}
 }

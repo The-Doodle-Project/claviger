@@ -71,7 +71,7 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 
 		// eagerly delete the OTP to avoid unnecessary double delete model hook calls
 		// triggered by the password change below
-		err := e.App.Delete(e.OTP)
+		err := core.EndUsedOTP(e.App, e.OTP)
 		if err != nil {
 			e.App.Logger().Error("Failed to delete used OTP", "error", err, "otpId", e.OTP.Id)
 		}

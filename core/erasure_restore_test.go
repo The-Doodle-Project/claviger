@@ -161,7 +161,6 @@ func TestErasureReplayNoticeSurvivesAMailFailure(t *testing.T) {
 func TestErasureReplayRetryGoesOnWhenAccountsCannotBeRead(t *testing.T) {
 	w := newErWorld(t)
 	app := w.app()
-	requireSQLite(t, app)
 
 	_, _ = w.erase(t, w.users["gwen"])
 

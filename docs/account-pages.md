@@ -15,7 +15,9 @@ For every collection except `_superusers`, the verification, password reset, ema
 
 This holds for the built-in templates, and for a stored template that still contains the old `{APP_URL}/_/#/auth/confirm-...` link: that link is rewritten when the email is sent. A template that links elsewhere is left alone. Superusers keep the admin UI links.
 
-The passkey reset page shows the account's email, an optional passkey name, and a button that creates the passkey with the browser (WebAuthn), then removes the old passkeys, as the admin UI page does. It asks for an authenticator app code or a backup code only when the account has an authenticator app: the first attempt is made without a code, and if the server asks for one the field appears. When it is done the page links to the sign-in page (`/passkeys`). The collection must have passkeys turned on.
+The passkey reset page shows the account's email, an optional passkey name, and a button that creates the passkey with the browser (WebAuthn), then removes the old passkeys, as the admin UI page does. It asks for an authenticator app code or a backup code only when the account has an authenticator app: the first attempt is made without a code, and if the server asks for one the field appears.
+
+**Wrong authenticator and backup codes are limited for each use, not for the account as a whole.** There are four uses: signing in, managing the second factor, a passkey reset and adding a passkey. Each allows 5 wrong codes per account in 3 minutes and 50 a day (and 100 per client address in 3 minutes), so an account can take up to 200 wrong codes in a day. A new password starts the daily counts again. When it is done the page links to the sign-in page (`/passkeys`). The collection must have passkeys turned on.
 
 The verification page shows the email address of the account and two buttons: **Verify my email address**, and **I did not create this account** for a person whose address somebody else signed up with. The second one posts the token to
 

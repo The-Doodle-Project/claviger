@@ -529,30 +529,32 @@ func ssoExchange(e *core.RequestEvent) error {
 
 // ---- "single sign-on required" -------------------------------------------------------
 
-// bindSSORequired refuses password and OTP sign-in for an account whose email
-// domain is verified for a connection that requires single sign-on. Passkeys,
-// OAuth2 providers and the recovery flows are not touched (docs/inbound-sso.md).
-// Superusers are never affected: they are not in the member collection.
-func bindSSORequired(app core.App) {
-	check := func(e *core.RequestEvent, col *core.Collection, rec *core.Record) error {
-		if rec == nil || col.Name != core.OrgUserCollectionName() {
-			return nil
-		}
-
-		route := sso.RequiredFor(e.App, rec.Email())
-		if route == nil {
-			return nil
-		}
-
-		_ = core.WriteSSOAudit(e.App, core.WithAuditContext(context.Background(), core.NewSelfAuditActor(rec), e.RealIP()),
-			core.AuditActionSSOBlocked, col.Name, rec.Id, map[string]any{"orgId": route.Connection.OrgId, "connection": route.Connection.Id})
-
-		return e.Error(http.StatusForbidden, "Your organization requires single sign-on.",
-			validation.Errors{"sso": validation.NewError("sso_required", "Your organization requires single sign-on.")})
+// refuseWhenSSORequired refuses a sign-in of an account whose email domain is
+// verified for a connection that requires single sign-on. Superusers are never
+// affected: they are not in the member collection.
+func refuseWhenSSORequired(e *core.RequestEvent, col *core.Collection, rec *core.Record) error {
+	if rec == nil || col.Name != core.OrgUserCollectionName() {
+		return nil
 	}
 
+	route := sso.RequiredFor(e.App, rec.Email())
+	if route == nil {
+		return nil
+	}
+
+	_ = core.WriteSSOAudit(e.App, core.WithAuditContext(context.Background(), core.NewSelfAuditActor(rec), e.RealIP()),
+		core.AuditActionSSOBlocked, col.Name, rec.Id, map[string]any{"orgId": route.Connection.OrgId, "connection": route.Connection.Id})
+
+	return e.Error(http.StatusForbidden, "Your organization requires single sign-on.",
+		validation.Errors{"sso": validation.NewError("sso_required", "Your organization requires single sign-on.")})
+}
+
+// bindSSORequired applies refuseWhenSSORequired to password and e-mail code
+// sign-in; the text message handler calls it itself. Passkeys, OAuth2 providers
+// and the recovery flows are not touched (docs/inbound-sso.md).
+func bindSSORequired(app core.App) {
 	app.OnRecordAuthWithPasswordRequest().BindFunc(func(e *core.RecordAuthWithPasswordRequestEvent) error {
-		if err := check(e.RequestEvent, e.Collection, e.Record); err != nil {
+		if err := refuseWhenSSORequired(e.RequestEvent, e.Collection, e.Record); err != nil {
 			return err
 		}
 
@@ -560,7 +562,7 @@ func bindSSORequired(app core.App) {
 	})
 
 	app.OnRecordAuthWithOTPRequest().BindFunc(func(e *core.RecordAuthWithOTPRequestEvent) error {
-		if err := check(e.RequestEvent, e.Collection, e.Record); err != nil {
+		if err := refuseWhenSSORequired(e.RequestEvent, e.Collection, e.Record); err != nil {
 			return err
 		}
 

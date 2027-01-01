@@ -38,12 +38,7 @@ func ssoConnectionsUpdate(e *core.RequestEvent) error {
 		return e.BadRequestError(err.Error(), nil)
 	}
 
-	replaced, err := ssoCheckProviderChange(e, actor, before, rec, body.ClientSecret)
-	if err != nil {
-		return err
-	}
-
-	if err := ssoSaveChange(e, rec, replaced); err != nil {
+	if err := ssoSaveChange(e, actor, before, rec, body.ClientSecret); err != nil {
 		return err
 	}
 
@@ -63,14 +58,20 @@ func ssoStored(app core.App, rec *core.Record) (*sso.Connection, error) {
 	return c, nil
 }
 
-// ssoSaveChange saves the connection, and with a new provider removes the links
-// to the previous one in the same transaction.
-func ssoSaveChange(e *core.RequestEvent, rec *core.Record, replaced bool) error {
+// ssoSaveChange checks and saves a change of the connection, and with a new
+// provider removes the links to the previous one, all in one transaction: a
+// domain or a person added meanwhile must not slip past the owner check.
+func ssoSaveChange(e *core.RequestEvent, actor *core.OrgActor, before *sso.Connection, rec *core.Record, secret *string) error {
 	original := e.App
 	defer func() { e.App = original }()
 
 	return original.RunInTransaction(func(txApp core.App) error {
 		e.App = txApp
+
+		replaced, err := ssoCheckProviderChange(e, actor, before, rec, secret)
+		if err != nil {
+			return err
+		}
 
 		if replaced {
 			if err := sso.DropLinks(txApp, auditContext(e), rec.Id); err != nil {

@@ -28,7 +28,7 @@ organization's slug, `<token>` a SCIM token (`scim_<prefix>_<secret>`).
 6. Settings of the org (SCIM settings): leave `defaultRole` `member`, map one test group to `viewer` in `groupRoles`
    (for example `"Claviger Test Viewers": "viewer"`), and decide on `deactivationBans` (test both values, see 2.4).
 7. Create the mailboxes for the test users first: SCIM requires `userName` to be an email address. Use test users whose
-   addresses you control; a new account is created verified with a random password nobody knows.
+   addresses you control; a new account at a verified domain of the organization is created verified (any other unverified), with a random password nobody knows.
 
 ## 1. Microsoft Entra ID
 

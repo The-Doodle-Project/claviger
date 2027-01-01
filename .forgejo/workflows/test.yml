@@ -516,6 +516,12 @@ jobs:
           scripts/ci/staged-run "preflight-$CI_ID" alpine:3 "$STAGE" /w \
             sh -c 'TEST_SH=sh sh scripts/test_entrypoint_keys_preflight.sh'
 
+      # A failed Litestream restore stops the start instead of serving empty.
+      - name: Litestream restore
+        run: |
+          scripts/ci/staged-run "litestream-$CI_ID" alpine:3 "$STAGE" /w \
+            sh -c 'TEST_SH=sh sh scripts/test_entrypoint_litestream.sh'
+
       # entrypoint.sh's handover scenarios (#35, #54) under the shell prod
       # actually runs — busybox ash in alpine — with util-linux flock. T3 replays
       # the transition from whatever deploy/azure currently deploys, and skips

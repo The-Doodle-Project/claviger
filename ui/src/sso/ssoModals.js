@@ -311,7 +311,7 @@ function connectionModal(org, info, conn, onsave) {
                     "ssoRequired",
                     "Single sign-on required",
                     "ssoRequired",
-                    "Refuses password and email-code sign-in for addresses at the verified domains. Passkeys and recovery still work. Check that you can sign in through the provider first.",
+                    "Refuses password, email-code and text message sign-in for addresses at the verified domains. Passkeys and recovery still work. Check that you can sign in through the provider first.",
                 ),
                 toggle(
                     "requireAuthTime",

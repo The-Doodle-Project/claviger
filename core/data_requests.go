@@ -186,6 +186,19 @@ func ProcessDataExports(app App) int {
 	}
 	defer dataExportRunMu.Unlock()
 
+	release, ok := holdJobAcrossReplicas(app, dataExportJobLock)
+	if !ok {
+		return 0
+	}
+	defer release()
+
+	// the replica that ran them is gone, or it would hold the job
+	if IsMultiReplica(app) {
+		if err := requeueRunningRequests(app, DataRequestTypeExport); err != nil {
+			app.Logger().Warn("Failed to queue the interrupted data exports again", "error", err)
+		}
+	}
+
 	ran := 0
 	for {
 		if !app.IsBootstrapped() || app.NonconcurrentDB() == nil {
@@ -443,19 +456,11 @@ func (app *BaseApp) registerDataRequestHooks() {
 	app.OnServe().Bind(&hook.Handler[*ServeEvent]{
 		Id: "__pbDataExportResume__",
 		Func: func(e *ServeEvent) error {
-			// a crash left rows running: run them again from the start.
-			// (Checked with a read first: an UPDATE that matches nothing
-			// would reset the connection's changes() counter, which the
-			// SQL endpoint reports for DDL on the modernc driver.)
-			running, err := e.App.CountRecords(CollectionNameDataRequests, dbx.HashExp{
-				"type": DataRequestTypeExport, "state": DataRequestStateRunning,
-			})
-			if err == nil && running > 0 {
-				_, err = e.App.NonconcurrentDB().Update(
-					CollectionNameDataRequests,
-					dbx.Params{"state": DataRequestStateQueued},
-					dbx.HashExp{"type": DataRequestTypeExport, "state": DataRequestStateRunning},
-				).Execute()
+			// a crash left rows running: run them again from the start
+			var err error
+			if release, ok := holdJobAcrossReplicas(e.App, dataExportJobLock); ok {
+				err = requeueRunningRequests(e.App, DataRequestTypeExport)
+				release()
 			}
 			if err == nil {
 				StartDataExports(e.App)

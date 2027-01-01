@@ -250,6 +250,7 @@ func runErasure(app App, req *Record) bool {
 		if rc.prog.Attempts >= erasureMaxAttempts {
 			app.Logger().Error("An erasure gave up: ask for it again once the cause is fixed", "request", req.Id, "error", err.Error(), slog.Bool(OTelAlwaysAttr, true))
 			rc.fail(err)
+			tellSuperusersOfErasure(app, req)
 
 			return false
 		}
@@ -1364,4 +1365,22 @@ func (rc *erasureRun) finish() error {
 	}
 
 	return nil
+}
+
+// requeueInterruptedErasures takes over what another replica left running: it is
+// gone, or it would hold the job.
+func requeueInterruptedErasures(app App) {
+	if !IsMultiReplica(app) {
+		return
+	}
+
+	if err := requeueRunningRequests(app, DataRequestTypeErase); err != nil {
+		app.Logger().Warn("Failed to queue the interrupted erasures again", "error", err)
+	}
+}
+
+func promoteEndedGracePeriods(app App) {
+	if err := promoteDueErasures(app); err != nil {
+		app.Logger().Warn("Failed to promote the erasure requests whose grace period ended", "error", err)
+	}
 }

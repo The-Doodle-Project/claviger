@@ -20,12 +20,13 @@ import (
 //   - An existing account is linked only when its email is verified; an
 //     unverified one is a 409 uniqueness conflict. Linking never changes the
 //     account's password or profile, except a name that is still empty.
-//   - A new account is created verified (the identity provider asserted the
-//     email) with a random password nobody knows: the user signs in with a
-//     passkey, OIDC, an email code or a reset.
+//   - A new account gets a random password nobody knows: the user signs in
+//     with a passkey, OIDC, an email code or a reset. It is verified only when
+//     the org holds the domain of the email; SCIM itself proves nothing.
 //   - The email and name of an account are changed only when the account is
 //     owned by this org's SCIM (created by it and in no other org), so one
-//     provider cannot rewrite an account that other orgs also rely on.
+//     provider cannot rewrite an account that other orgs also rely on. An email
+//     also changes only between domains the org has verified.
 //   - active=false suspends the membership; the org setting
 //     scimDeactivationBans also bans the account, unless the account is a
 //     member of another active org or the ban was set by someone else.
@@ -230,7 +231,7 @@ func SCIMCreateUser(app App, ctx context.Context, org *Record, a SCIMUserAttrs) 
 		} else {
 			var cErr error
 
-			if user, cErr = scimCreateAccount(txApp, ctx, col, email, a); cErr != nil {
+			if user, cErr = scimCreateAccount(txApp, ctx, org, col, email, a); cErr != nil {
 				return cErr
 			}
 		}
@@ -264,31 +265,49 @@ func existsAfterConflict(app App, col *Collection, email string) bool {
 	return err == nil
 }
 
+// scimEmailChange returns the new email of the account when a asks for one that
+// SCIM may apply, "" when it asks for none.
+func scimEmailChange(app App, org, user *Record, a SCIMUserAttrs, owns bool) (string, error) {
+	raw := a.email()
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+
+	norm, nerr := NormalizeInvitationEmail(raw)
+	if nerr != nil {
+		return "", scimErr(400, "invalidValue", "userName must be an email address.")
+	}
+
+	if strings.EqualFold(norm, user.Email()) {
+		return "", nil
+	}
+
+	if !owns {
+		return "", scimErr(400, "mutability",
+			"The email of this account cannot be changed by SCIM: the account is not owned by this organization's provisioning.")
+	}
+
+	// with both mailboxes at its own domains the organization gains nothing by
+	// the change; any other change could hand it somebody's account
+	if !scimVouchesFor(app, org, user.Email()) || !scimVouchesFor(app, org, norm) {
+		return "", scimErr(400, "mutability", "SCIM can change an email only between domains this organization has verified.")
+	}
+
+	if other, err := app.FindAuthRecordByEmail(user.Collection(), norm); err == nil && other.Id != user.Id {
+		return "", scimErr(409, "uniqueness", "An account with that email already exists.")
+	}
+
+	return norm, nil
+}
+
 // SCIMUpdateUser applies the provided attributes to a member.
 func SCIMUpdateUser(app App, ctx context.Context, org, member, user *Record, a SCIMUserAttrs) (*Record, *Record, error) {
 	col := user.Collection()
 	owns := SCIMOwnsAccount(app, member, user)
 
-	var newEmail string
-
-	if raw := a.email(); strings.TrimSpace(raw) != "" {
-		norm, nerr := NormalizeInvitationEmail(raw)
-		if nerr != nil {
-			return nil, nil, scimErr(400, "invalidValue", "userName must be an email address.")
-		}
-
-		if !strings.EqualFold(norm, user.Email()) {
-			if !owns {
-				return nil, nil, scimErr(400, "mutability",
-					"The email of this account cannot be changed by SCIM: the account is not owned by this organization's provisioning.")
-			}
-
-			if other, err := app.FindAuthRecordByEmail(col, norm); err == nil && other.Id != user.Id {
-				return nil, nil, scimErr(409, "uniqueness", "An account with that email already exists.")
-			}
-
-			newEmail = norm
-		}
+	newEmail, err := scimEmailChange(app, org, user, a, owns)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	patch := OrgMemberPatch{}

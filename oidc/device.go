@@ -205,7 +205,7 @@ func (s *Store) deviceByDeviceHash(hash string) (*deviceRow, error) {
 	err := s.app.ConcurrentDB().NewQuery("SELECT " + deviceColumns + " FROM {{" + core.CollectionNameOAuthDeviceCodes + "}} WHERE [[deviceHash]] = {:h} LIMIT 1").
 		Bind(dbx.Params{"h": hash}).One(&row)
 	if err != nil {
-		return nil, errNotFound
+		return nil, notFound(err, errNotFound)
 	}
 
 	return &row, nil
@@ -280,91 +280,6 @@ func deviceExtraOf(st *op.DeviceAuthorizationState) (deviceExtra, bool) {
 	x, ok := deviceExtras.m[st]
 
 	return x, ok
-}
-
-// GetDeviceAuthorizatonState implements op.DeviceAuthorizationStorage (the
-// misspelling is the library's). It is the polling endpoint's brain:
-// context.DeadlineExceeded means slow_down, an error access_denied, and the
-// state says pending, denied, expired or done.
-func (s *Store) GetDeviceAuthorizatonState(_ context.Context, clientID, deviceCode string) (*op.DeviceAuthorizationState, error) {
-	row, err := s.deviceByDeviceHash(hashToken(deviceCode))
-	if err != nil || row.ClientId != clientID {
-		return nil, errNotFound
-	}
-
-	c, err := s.findClient(clientID)
-	if err != nil || !c.AllowDeviceFlow {
-		return nil, errors.New("the client may not use the device authorization grant")
-	}
-
-	// polling faster than the interval: slow down, and make the interval longer
-	interval := time.Duration(row.PollInterval) * time.Millisecond
-	if interval <= 0 {
-		interval = devicePollInterval
-	}
-
-	n, err := exec(s.app,
-		"UPDATE {{"+core.CollectionNameOAuthDeviceCodes+"}} SET [[lastPoll]] = {:now} WHERE [[id]] = {:id} AND ([[lastPoll]] = '' OR [[lastPoll]] <= {:before})",
-		dbx.Params{"now": nowString(), "id": row.Id, "before": dateString(time.Now().Add(-interval))})
-	if err != nil {
-		return nil, err
-	}
-
-	if n == 0 {
-		next := min(interval+deviceSlowDownStep, maxPollInterval)
-
-		_, _ = exec(s.app, "UPDATE {{"+core.CollectionNameOAuthDeviceCodes+"}} SET [[lastPoll]] = {:now}, [[pollInterval]] = {:iv} WHERE [[id]] = {:id}",
-			dbx.Params{"now": nowString(), "iv": float64(next / time.Millisecond), "id": row.Id})
-
-		return nil, context.DeadlineExceeded
-	}
-
-	state := &op.DeviceAuthorizationState{
-		ClientID: row.ClientId, Scopes: parseList(row.Scopes), Expires: row.Expires.Time(),
-	}
-
-	expired := !row.Expires.Time().After(time.Now())
-
-	switch row.Status {
-	case deviceStatusDenied:
-		state.Denied = true
-	case deviceStatusApproved:
-		if expired {
-			return state, nil
-		}
-
-		// the account must still be good
-		if ended, err := s.grantEnded(row.Sid, row.ClientId, row.CollectionRef, row.Subject); err != nil || ended {
-			state.Denied = ended
-
-			return state, err
-		}
-
-		// the first poll that sees the approval takes it: one device_code, one set of tokens
-		took, err := exec(s.app,
-			"UPDATE {{"+core.CollectionNameOAuthDeviceCodes+"}} SET [[status]] = {:consumed} WHERE [[id]] = {:id} AND [[status]] = {:approved}",
-			dbx.Params{"consumed": deviceStatusConsumed, "approved": deviceStatusApproved, "id": row.Id})
-		if err != nil {
-			return nil, err
-		}
-
-		if took != 1 {
-			state.Expires = time.Now().Add(-time.Second)
-
-			return state, nil
-		}
-
-		state.Done = true
-		state.Subject = row.Subject
-		state.AMR = parseList(row.Amr)
-		state.AuthTime = row.AuthTime.Time()
-		state.Audience = []string{row.ClientId}
-		rememberDeviceExtra(state, deviceExtra{collection: row.CollectionRef, sid: row.Sid, acr: row.Acr, family: row.FamilyId})
-	case deviceStatusConsumed:
-		state.Expires = time.Now().Add(-time.Second) // the code was used: it reads as expired
-	}
-
-	return state, nil
 }
 
 // ---- pages ---------------------------------------------------------------

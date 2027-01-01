@@ -34,6 +34,12 @@ func ReserveProofAttemptForTest(e *core.RequestEvent, flow string, r *core.Recor
 	return err
 }
 
+// RefundShortProofWindowForTest gives back one slot of the three minute window
+// only, as if that window had passed.
+func RefundShortProofWindowForTest(app core.App, flow string, r *core.Record) {
+	proofLimitsFor(app, flow).perRecord.Refund(r.Id)
+}
+
 // AgeProofLimitsForTest makes the cleanup of the flow's limiters due.
 func AgeProofLimitsForTest(app core.App, flow string) {
 	pl := proofLimitsFor(app, flow)

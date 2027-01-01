@@ -226,13 +226,27 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 		return invalid(err.Error())
 	}
 
-	if err := signInFault(e, markSMSOTPPhoneVerified(e, cfg, record)); err != nil {
-		return firstApiError(err, invalid("the number could not be marked verified"))
+	if err := admitSMSSignIn(e, collection, record, invalid); err != nil {
+		return err
 	}
 
 	e.Set(core.RequestEventKeyInfoContext, core.RequestInfoContextOTP)
 
 	return RecordAuthResponse(e, record, core.SessionAuthMethodSMS, nil)
+}
+
+// admitSMSSignIn is what stands between a right code and its session.
+func admitSMSSignIn(e *core.RequestEvent, collection *core.Collection, record *core.Record, invalid func(string) error) error {
+	// a code is not a way around "single sign-on required"
+	if err := refuseWhenSSORequired(e, collection, record); err != nil {
+		return err
+	}
+
+	if err := signInFault(e, markSMSOTPPhoneVerified(e, collection.SMSOTP, record)); err != nil {
+		return firstApiError(err, invalid("the number could not be marked verified"))
+	}
+
+	return nil
 }
 
 // smsOTPAccount returns the account a used code signs in: the one it was sent

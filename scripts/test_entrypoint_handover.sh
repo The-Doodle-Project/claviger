@@ -361,9 +361,19 @@ cleanup_scenario
 
 echo "T14: CLAVIGER_HANDOVER=binary with Litestream keeps the shell handover"
 D="$WORK/t14"; mkdir -p "$D"; PIDS=""
-pa=$(start_replica "$D" "$A" "$NEW" CLAVIGER_HANDOVER=binary LITESTREAM_REPLICA_URL=file:///nonexistent/replica); PIDS="$PIDS $pa"
+# a stand-in litestream: the entrypoint refuses to start when a restore fails, and a test box may have none
+mkdir -p "$WORK/bin-litestream"
+cat > "$WORK/bin-litestream/litestream" <<'EOF'
+#!/bin/sh
+[ "$1" = replicate ] && exec sleep 600
+exit 0
+EOF
+chmod +x "$WORK/bin-litestream/litestream"
+pa=$(start_replica "$D" "$A" "$NEW" CLAVIGER_HANDOVER=binary LITESTREAM_REPLICA_URL=file:///nonexistent/replica PATH="$WORK/bin-litestream:$PATH"); PIDS="$PIDS $pa"
 wait_until 10 serving "$D" "$A" && pass "A serving" || fail "A never started: $(tail -3 "$D/.console.$A")"
-grep -q -- "--handover" "$D/.args.$A" && fail "--handover passed alongside Litestream" || pass "no --handover"
+if [ ! -f "$D/.args.$A" ]; then fail "the server was never started"
+elif grep -q -- "--handover" "$D/.args.$A"; then fail "--handover passed alongside Litestream"
+else pass "no --handover"; fi
 grep -q "using the shell handover" "$D/.console.$A" && pass "fallback WARN logged" || fail "no fallback WARN: $(tail -3 "$D/.console.$A")"
 [ -e "$D/.pb_owner" ] && pass "shell handover took the volume" || fail "shell handover did not run"
 cleanup_scenario

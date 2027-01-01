@@ -554,7 +554,18 @@ acquire_single_writer() {
 litestream_restore() {
     if [ -n "$LITESTREAM_REPLICA_URL" ] && [ ! -f "$DATA_DIR/data.db" ]; then
         echo "[entrypoint] no database found — attempting Litestream restore..."
-        litestream restore -if-replica-exists -config /etc/litestream.yml "$DATA_DIR/data.db" || true
+        # -if-replica-exists already succeeds when there is nothing to restore,
+        # so a failure here is a real one. Starting anyway would serve an empty
+        # identity provider and replicate it over the good copy.
+        if ! litestream restore -if-replica-exists -config /etc/litestream.yml "$DATA_DIR/data.db"; then
+            if [ "$LITESTREAM_ALLOW_EMPTY" != "true" ]; then
+                echo "[entrypoint] ERROR: Litestream restore of data.db failed; refusing to start with an empty database."
+                echo "[entrypoint]        Fix the replica settings, or set LITESTREAM_ALLOW_EMPTY=true to start empty."
+                exit 1
+            fi
+            echo "[entrypoint] WARN: Litestream restore failed; starting empty (LITESTREAM_ALLOW_EMPTY=true)."
+        fi
+        # auxiliary.db holds logs and is disposable
         litestream restore -if-replica-exists -config /etc/litestream.yml "$DATA_DIR/auxiliary.db" || true
     fi
 }

@@ -154,7 +154,7 @@ A person can ask to be erased (GDPR Article 17). Erasure is destructive and cann
 
 **What is kept.** Permanent register entries are retained by default (the request ends `partial`). Consent evidence and break-glass records are kept with the person replaced by a pseudonym. Pastoral notes the person wrote are not erased with them. A person under a legal hold is not erased. Read [erasure.md](../erasure.md), section "What each built-in collection gets", before you talk to a person about what will remain.
 
-**Backups.** Erased data stays in backups and replicas until they rotate. Claviger keeps an erasure log and **erases people again after a restore**. After a restore, check `GET /api/gdpr/erasures?state=queued` and the server log. Set backup retention to match your policy and tell people erased data is "beyond use" until backups rotate. Do not delete the stored erasure secret (it lives in the database, so backups carry it).
+**Backups.** Erased data stays in backups and replicas until they rotate. Claviger keeps an erasure log and **erases people again after a restore of a Claviger zip backup**. A volume snapshot, `pg_restore`, Litestream or file-copy restore also rewinds the log: note the erasures made since that backup and repeat them by hand. After any restore, check `GET /api/gdpr/erasures?state=queued` and the server log. Set backup retention to match your policy and tell people erased data is "beyond use" until backups rotate. Do not delete the stored erasure secret (it lives in the database, so backups carry it).
 
 **The audit log.** One audited function scrubs the person's entries (before and after values, IP, ids). Keeping some entries for a security reason is a lawyer's decision ([Items for a lawyer](#items-for-a-lawyer)). Today nothing is kept.
 
@@ -285,7 +285,7 @@ Details: [recovery.md](../recovery.md).
 
 | What | Setting | Default | Notes |
 |---|---|---|---|
-| Request logs (`_logs`) | `logs.maxDays` | 5 days | Hold user id, IP and the request address. Not part of a person's data export. The copy in the database goes away on this setting |
+| Request logs (`_logs`) | `logs.maxDays` | 5 days | Hold user id, IP and the request address (quoted values in a `filter` parameter are replaced before the address is logged). Not part of a person's data export. The copy in the database goes away on this setting |
 | Exported copy of the logs | The retention of your log store | Set by that store | Only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `logs.maxDays` does not reach it, and neither does erasure |
 | Audit log | `audit.retentionDays` (or `CLAVIGER_AUDIT_RETENTION_DAYS`) | 0 (keep forever) | Append-only. Erasure scrubs a person's entries. Choose a period with your lawyer |
 | Read audit | `audit.readCollections` | none | Add pastoral and other sensitive collections |

@@ -991,18 +991,6 @@
       "value": 100
     },
     {
-      "file": "core/erasure_log.go",
-      "func": "ReplayErasureLog",
-      "kind": "cyclo",
-      "value": 24
-    },
-    {
-      "file": "core/erasure_log.go",
-      "func": "ReplayErasureLog",
-      "kind": "funlen",
-      "value": 98
-    },
-    {
       "file": "core/erasure_run.go",
       "func": "",
       "kind": "filelen",
@@ -2003,12 +1991,6 @@
       "func": "",
       "kind": "filelen",
       "value": 837
-    },
-    {
-      "file": "oidc/device.go",
-      "func": "Store.GetDeviceAuthorizatonState",
-      "kind": "cyclo",
-      "value": 16
     },
     {
       "file": "oidc/device.go",

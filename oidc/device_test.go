@@ -315,6 +315,24 @@ func TestDeviceFlowConfidentialClient(t *testing.T) {
 	}
 }
 
+// "access_denied" is final for many devices: a poll the server cannot answer
+// asks the device to come back instead.
+func TestDeviceFlowStorageFaultIsNotADenial(t *testing.T) {
+	e := newEnv(t)
+	clientID, _ := deviceClient(e, map[string]any{"public": true})
+	d := e.mustDeviceStart(clientID, "", "openid")
+
+	allow := refuseUpdates(t, e, core.CollectionNameOAuthDeviceCodes)
+	if status, out := e.devicePoll(clientID, "", d); status != 400 || out["error"] != "slow_down" {
+		t.Fatalf("while storage fails: %d %v", status, out)
+	}
+
+	allow()
+	if status, out := e.devicePoll(clientID, "", d); status != 400 || out["error"] != "authorization_pending" {
+		t.Fatalf("afterwards: %d %v", status, out)
+	}
+}
+
 func TestDeviceFlowSlowDown(t *testing.T) {
 	e := newEnv(t)
 	clientID, _ := deviceClient(e, map[string]any{"public": true})

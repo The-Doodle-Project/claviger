@@ -441,6 +441,12 @@ func (app *BaseApp) registerLegalHoldHooks() {
 // with it, because of a legal hold.
 var ErrLegallyHeld = errors.New("the record is under a legal hold")
 
+// EndUsedOTP deletes a used one-time code, or makes it useless when a legal
+// hold keeps its row.
+func EndUsedOTP(app App, otp *OTP) error {
+	return endHeldOTP(app, otp, app.Delete(otp))
+}
+
 // endHeldOTP makes a one-time code useless when a legal hold keeps its row: the
 // hold is about the record, and must not keep a code alive or its owner from
 // being banned or signed out. Any other result of the delete is passed on.

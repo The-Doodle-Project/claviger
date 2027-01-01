@@ -172,6 +172,11 @@ func (app *BaseApp) RestoreBackup(name string) error {
 		// the verification manifest is metadata and not part of pb_data
 		_ = os.Remove(filepath.Join(extractedDataDir, BackupManifestName))
 
+		// fork: the erasure log must survive the database it is stored in
+		if err := carryErasureLog(e.App, extractedDataDir); err != nil {
+			return fmt.Errorf("failed to carry the erasure log over the restore: %w", err)
+		}
+
 		oldTempDataDir := filepath.Join(localTempDir, "old_pb_data_"+security.PseudorandomString(8))
 
 		replaceErr := e.App.RunInTransaction(func(txApp App) error {

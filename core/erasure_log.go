@@ -90,64 +90,83 @@ func replayErasureLog(app App) (int, error) {
 		return 0, err
 	}
 
+	candidates, err := erasedPeopleWhoAreBack(app, logRows)
+	if err != nil {
+		return 0, err
+	}
+
+	return queueErasureReplays(app, candidates)
+}
+
+// erasedPeopleWhoAreBack returns the accounts and the household rows that the
+// erasure log names and that still, or again, carry their data.
+func erasedPeopleWhoAreBack(app App, logRows []*Record) ([]*Record, error) {
 	logged := make(map[string]bool, len(logRows))
 	for _, r := range logRows {
 		logged[r.GetString("subjectHash")] = true
 	}
 
-	var candidates []*Record
-
 	// the accounts
 	cols, err := app.FindAllCollections(CollectionTypeAuth)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
+
+	var back []*Record
 
 	for _, c := range cols {
 		if c.Name == CollectionNameSuperusers {
 			continue
 		}
 
-		ids, err := erasureAllIds(app, c)
+		found, err := loggedRecords(app, c, logged, IsErasedAccount)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 
-		for _, id := range ids {
-			if !logged[ErasureSubjectHash(app, c.Name, id)] {
-				continue
-			}
-
-			rec, err := app.FindRecordById(c, id)
-			if err != nil || IsErasedAccount(rec) {
-				continue
-			}
-
-			candidates = append(candidates, rec)
-		}
+		back = append(back, found...)
 	}
 
 	// the household rows of people without an account
 	if mc, err := app.FindCachedCollectionByNameOrId(CollectionNameHouseholdMembers); err == nil {
-		ids, err := erasureAllIds(app, mc)
+		found, err := loggedRecords(app, mc, logged, erasedMember)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 
-		for _, id := range ids {
-			if !logged[ErasureSubjectHash(app, mc.Name, id)] {
-				continue
-			}
-
-			rec, err := app.FindRecordById(mc, id)
-			if err != nil || erasedMember(rec) {
-				continue
-			}
-
-			candidates = append(candidates, rec)
-		}
+		back = append(back, found...)
 	}
 
+	return back, nil
+}
+
+// loggedRecords returns the rows of col that the log names and that are not
+// already erased.
+func loggedRecords(app App, col *Collection, logged map[string]bool, erased func(*Record) bool) ([]*Record, error) {
+	ids, err := erasureAllIds(app, col)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []*Record
+
+	for _, id := range ids {
+		if !logged[ErasureSubjectHash(app, col.Name, id)] {
+			continue
+		}
+
+		rec, err := app.FindRecordById(col, id)
+		if err != nil || erased(rec) {
+			continue
+		}
+
+		out = append(out, rec)
+	}
+
+	return out, nil
+}
+
+func queueErasureReplays(app App, candidates []*Record) (int, error) {
 	found, failed := 0, 0
 
 	for _, rec := range candidates {

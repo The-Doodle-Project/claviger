@@ -45,19 +45,9 @@ func carryErasureLog(app App, dir string) error {
 	// never trust these either
 	_ = os.Remove(filepath.Join(dir, erasureCarryFailedFile))
 
-	// a restore is how a damaged database is recovered: what cannot be read must
-	// not block that, but somebody has to hear about it
-	var lost error
-
-	// one that an earlier restore left and no start has imported yet
-	carry, err := readErasureCarry(app)
+	carry, lost, err := pendingErasureCarry(app, dir)
 	if err != nil {
-		lost = fmt.Errorf("the carry file of an earlier restore is damaged and kept aside: %w", err)
-		carry = &erasureCarry{}
-
-		if err := keepDamagedCarry(app, dir); err != nil {
-			return err
-		}
+		return err
 	}
 
 	if err := carryDamagedFiles(app, dir); err != nil {
@@ -84,6 +74,20 @@ func carryErasureLog(app App, dir string) error {
 	}
 
 	return os.WriteFile(path, out, 0o600)
+}
+
+// pendingErasureCarry returns what an earlier restore left and no start has
+// imported yet. A restore is how a damaged database is recovered, so a carry file
+// that cannot be read is kept aside and reported in lost instead of blocking it.
+func pendingErasureCarry(app App, dir string) (carry *erasureCarry, lost, err error) {
+	carry, err = readErasureCarry(app)
+	if err == nil {
+		return carry, nil, nil
+	}
+
+	lost = fmt.Errorf("the carry file of an earlier restore is damaged and kept aside: %w", err)
+
+	return &erasureCarry{}, lost, keepDamagedCarry(app, dir)
 }
 
 // readErasureCarry reads the carried file of app, empty when there is none.

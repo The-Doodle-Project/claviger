@@ -1026,12 +1026,7 @@ func ProcessErasures(app App) int {
 	}
 	defer release()
 
-	// the replica that ran them is gone, or it would hold the job
-	if IsMultiReplica(app) {
-		if err := requeueRunningRequests(app, DataRequestTypeErase); err != nil {
-			app.Logger().Warn("Failed to queue the interrupted erasures again", "error", err)
-		}
-	}
+	requeueInterruptedErasures(app)
 
 	ran := 0
 
@@ -1044,9 +1039,7 @@ func ProcessErasures(app App) int {
 			return ran // shutting down
 		}
 
-		if err := promoteDueErasures(app); err != nil {
-			app.Logger().Warn("Failed to promote the erasure requests whose grace period ended", "error", err)
-		}
+		promoteEndedGracePeriods(app)
 
 		req, err := claimNextErasure(app, failed)
 		if err != nil {

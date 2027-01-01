@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,6 +95,11 @@ func TestErasureDamagedCarryFileDoesNotBlockARestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// one kept by an earlier restore goes along
+	if err := os.WriteFile(filepath.Join(app.DataDir(), ".erasure_carry.damaged-old"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	noExec(app)
 
 	if err := app.RestoreBackup("before.zip"); err != nil {
@@ -108,8 +114,8 @@ func TestErasureDamagedCarryFileDoesNotBlockARestore(t *testing.T) {
 	}
 
 	kept, err := filepath.Glob(filepath.Join(app.DataDir(), ".erasure_carry.damaged-*"))
-	if err != nil || len(kept) != 1 {
-		t.Fatalf("the damaged file must be kept: %v %v", kept, err)
+	if err != nil || len(kept) != 2 {
+		t.Fatalf("the damaged files must be kept: %v %v", kept, err)
 	}
 
 	if content, _ := os.ReadFile(kept[0]); string(content) != "{" {
@@ -119,6 +125,56 @@ func TestErasureDamagedCarryFileDoesNotBlockARestore(t *testing.T) {
 	if _, err := core.ReplayErasureLog(app); err != nil {
 		t.Fatal(err)
 	}
+
+	if got := w.replayMails(); got != superuserCount(t, app) {
+		t.Errorf("expected one notice for each superuser, got %d", got)
+	}
+}
+
+func TestErasureReplayNoticeSurvivesAMailFailure(t *testing.T) {
+	w := newErWorld(t)
+	app := w.app()
+
+	tried := 0
+	app.OnMailerSend().BindFunc(func(*core.MailerEvent) error {
+		tried++
+
+		return errors.New("the mail server is down")
+	})
+
+	// a marker that cannot be read or removed is reported all the same
+	marker := filepath.Join(app.DataDir(), ".erasure_carry_failed")
+	if err := os.MkdirAll(filepath.Join(marker, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := core.ReplayErasureLog(app); err != nil {
+		t.Fatal(err)
+	}
+
+	if tried != superuserCount(t, app) {
+		t.Errorf("expected one try for each superuser, got %d", tried)
+	}
+}
+
+// An account that cannot be looked at must not stop the erasure job.
+func TestErasureReplayRetryGoesOnWhenAccountsCannotBeRead(t *testing.T) {
+	w := newErWorld(t)
+	app := w.app()
+	requireSQLite(t, app)
+
+	_, _ = w.erase(t, w.users["gwen"])
+
+	path := filepath.Join(app.DataDir(), ".erasure_carry.json")
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := app.DB().NewQuery("ALTER TABLE users RENAME TO users_gone").Execute(); err != nil {
+		t.Fatal(err)
+	}
+
+	runErasureJob(app)
 
 	if got := w.replayMails(); got != superuserCount(t, app) {
 		t.Errorf("expected one notice for each superuser, got %d", got)
@@ -224,6 +280,19 @@ func TestErasureIsRepeatedAfterAnOwnRestore(t *testing.T) {
 
 	if core.IsErasedAccount(w.fresh(t, gwen)) {
 		t.Fatal("setup: the restore brings the account back")
+	}
+
+	// a person who cannot be queued is a failed replay, not a finished one
+	if _, err := app.DB().NewQuery("CREATE TRIGGER noRequests BEFORE INSERT ON _dataRequests BEGIN SELECT RAISE(ABORT, 'no'); END").Execute(); err != nil {
+		t.Fatal(err)
+	}
+
+	if n, err := core.ReplayErasureLog(app); err == nil || n != 0 {
+		t.Fatalf("expected a failed replay: %d %v", n, err)
+	}
+
+	if _, err := app.DB().NewQuery("DROP TRIGGER noRequests").Execute(); err != nil {
+		t.Fatal(err)
 	}
 
 	n, err := core.ReplayErasureLog(app)
